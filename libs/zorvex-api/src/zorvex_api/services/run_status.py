@@ -157,6 +157,7 @@ class Ending:
     thread_status: ThreadStatus
     error: dict[str, str] | None = None
     state: dict[str, Any] | None = None
+    refused_resume: bool = False
 
 
 async def finalize_run(
@@ -173,6 +174,8 @@ async def finalize_run(
     run_values: dict[str, Any] = {"status": status, "updated_at": datetime.now(UTC)}
     if ending.error is not None:
         run_values["error"] = ending.error
+    if ending.refused_resume:
+        run_values["refused_resume"] = True
 
     async with maker() as session:
         result = await session.execute(

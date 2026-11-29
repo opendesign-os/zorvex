@@ -29,7 +29,9 @@ from zorvex_api.core.orm import Assistant as AssistantORM
 from zorvex_api.core.orm import AssistantVersion as AssistantVersionORM
 from zorvex_api.core.orm import Thread as ThreadORM
 from zorvex_api.core.orm import get_session_maker
+from zorvex_api.core.store import ScopedStore
 from zorvex_api.models.auth import User, as_base_user
+from zorvex_api.models.entity_ids import canonical
 from zorvex_api.models.run_job import RunJob
 from zorvex_api.services.graph_factory import GraphFactory
 from zorvex_api.utils.headers import request_headers, with_headers
@@ -106,8 +108,21 @@ class LangGraphService:
             raise HTTPException(404, f"Graph '{graph_id}' not found. Expected one of: {sorted(self._entries)}")
 
     def assistant_id(self, requested: str) -> str:
-        """The assistant a client names: a graph id names its system assistant, anything else is an assistant id."""
-        return str(uuid5(_SYSTEM_ASSISTANT_NAMESPACE, requested)) if requested in self._entries else requested
+        """The assistant a client names: a graph id names its system assistant, else it is an assistant's UUID.
+
+        Raises:
+            HTTPException: 422 for anything else, as on the Agent Server.
+        """
+        if requested in self._entries:
+            return str(uuid5(_SYSTEM_ASSISTANT_NAMESPACE, requested))
+        try:
+            return canonical(requested)
+        except ValueError:
+            raise HTTPException(
+                422,
+                f"Invalid assistant: '{requested}'. Must be either a valid assistant UUID "
+                f"or one of the registered graphs: {', '.join(sorted(self._entries))}",
+            ) from None
 
     @asynccontextmanager
     async def get_graph(
@@ -116,17 +131,18 @@ class LangGraphService:
         config: Mapping[str, Any],
         *,
         access_context: AccessContext,
-        user: User | None,
+        user: User,
         context: Any = None,
     ) -> AsyncGenerator[Pregel]:
-        """The graph, with the Postgres checkpointer and store attached.
+        """The graph, with the Postgres checkpointer and the store as *user* sees it attached.
 
         A factory is called with *config*, carrying *user* in its configurable,
         and a ServerRuntime for *access_context*; a run's runtime also carries
         the run's *context*. Every access must build the run's topology, so
         *config* is what the graph runs with: the run's config for a run, the
         thread's (see :func:`thread_graph_config`) for its state, and the
-        assistant's for introspection.
+        assistant's for introspection. The store holds *user*'s own namespaces,
+        those the store API shows them (core/store.py).
 
         Raises:
             HTTPException: 404 when zorvex.json declares no graph *graph_id*.
@@ -134,13 +150,12 @@ class LangGraphService:
         value = self._graphs.get(graph_id)
         if value is None:
             raise HTTPException(404, f"Graph '{graph_id}' not found")
-        store = db_manager.get_store()
+        store = ScopedStore(db_manager.get_store(), user)
         # A loopback client the graph makes acts for this user.
         acting = loopback.acting_user.set(user)
         try:
             if isinstance(value, GraphFactory):
-                sdk_user = as_base_user(user) if user is not None else None
-                runtime = value.runtime(access_context, store=store, user=sdk_user, context=context)
+                runtime = value.runtime(access_context, store=store, user=as_base_user(user), context=context)
                 # A run keeps the headers it was created with; any other access sees the request's.
                 if access_context != "threads.create_run":
                     config = with_headers(dict(config), request_headers.get())
@@ -158,7 +173,7 @@ class LangGraphService:
     async def thread_graph(
         self,
         thread: ThreadORM,
-        user: User | None,
+        user: User,
         *,
         access_context: AccessContext,
         configurable: Mapping[str, Any] | None = None,

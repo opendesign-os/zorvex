@@ -252,11 +252,10 @@ class AssistantService:
 
     async def delete_assistant(
         self, authorize: Authorization, assistant_id: str, *, delete_threads: bool = False
-    ) -> dict[str, Any]:
+    ) -> None:
         """Delete the assistant and its versions, and with *delete_threads* the threads bound to it."""
         filters = await authorize({"assistant_id": assistant_id})
         assistant = await owned_assistant(self.session, assistant_id, self.user, filters=filters, writable=True)
-        result: dict[str, Any] = {"status": "deleted"}
         if delete_threads:
             thread_ids = await self.session.scalars(
                 select(ThreadORM.thread_id).where(
@@ -264,12 +263,9 @@ class AssistantService:
                     ThreadORM.metadata_dict.op("@>")({"assistant_id": assistant_id}),
                 )
             )
-            result["deleted_threads"] = await thread_deletion.delete_threads(
-                self.session, thread_ids.all(), user_id=self.user.identity
-            )
+            await thread_deletion.delete_threads(self.session, thread_ids.all(), user_id=self.user.identity)
         await self.session.delete(assistant)
         await self.session.commit()
-        return result
 
     async def list_assistant_versions(
         self, authorize: Authorization, assistant_id: str, request: AssistantVersionsRequest

@@ -55,7 +55,7 @@ class RunResult:
 
     def __init__(self) -> None:
         self.error: Any = None
-        self.values: dict[str, Any] | None = None
+        self.values: Any = None
         # By id: LangGraph sends an interrupt in both the values and the updates of its step.
         self.interrupts: dict[str, Any] = {}
         self.feedback: dict[str, Any] | None = None
@@ -68,24 +68,30 @@ class RunResult:
             self.error = to_jsonable(data)
         elif mode == "feedback" and isinstance(data, dict):
             self.feedback = to_jsonable(data)
-        elif mode in ("values", "updates") and isinstance(data, dict):
+        elif mode in ("values", "updates"):
             data = to_jsonable(data)
-            for interrupt in data.pop(INTERRUPT_KEY, None) or []:
-                key = interrupt.get("id") if isinstance(interrupt, dict) else None
-                self.interrupts[key or str(len(self.interrupts))] = interrupt
+            if isinstance(data, dict):
+                for interrupt in data.pop(INTERRUPT_KEY, None) or []:
+                    key = interrupt.get("id") if isinstance(interrupt, dict) else None
+                    self.interrupts[key or str(len(self.interrupts))] = interrupt
             if mode == "values":
                 self.values = data
 
-    def body(self) -> dict[str, Any] | None:
-        """The result, or None when the events carried none."""
+    def body(self) -> Any:
+        """The result, or None when the events carried none; interrupts join values that are an object."""
         if self.error is not None:
             return {ERROR_KEY: self.error}
         if self.interrupts:
-            return {**(self.values or {}), INTERRUPT_KEY: list(self.interrupts.values())}
+            return {**_object(self.values), INTERRUPT_KEY: list(self.interrupts.values())}
         return self.values
 
 
-async def run_result(run_id: str, thread_id: str, user: User, *, timed_out: bool = False) -> dict[str, Any]:
+def _object(values: Any) -> dict[str, Any]:
+    """*values* when they are an object, which interrupts can join; else nothing."""
+    return values if isinstance(values, dict) else {}
+
+
+async def run_result(run_id: str, thread_id: str, user: User, *, timed_out: bool = False) -> Any:
     """What a wait or join on a run answers: from its events while they are kept, else from what is stored.
 
     *timed_out* means the wait gave up on a run that may still be going. The
@@ -98,10 +104,12 @@ async def run_result(run_id: str, thread_id: str, user: User, *, timed_out: bool
     body = result.body()
     if body is None:
         body = await _stored_result(run_id, thread_id, user, timed_out=timed_out)
-    return body if result.feedback is None else {**body, FEEDBACK_KEY: result.feedback}
+    if result.feedback is None or not isinstance(body, dict):
+        return body
+    return {**body, FEEDBACK_KEY: result.feedback}
 
 
-async def _stored_result(run_id: str, thread_id: str, user: User, *, timed_out: bool) -> dict[str, Any]:
+async def _stored_result(run_id: str, thread_id: str, user: User, *, timed_out: bool) -> Any:
     """The result from what is stored, once the run's events are no longer kept (or carried none)."""
     async with get_session_maker()() as session:
         run = await session.scalar(
@@ -125,10 +133,10 @@ async def _stored_result(run_id: str, thread_id: str, user: User, *, timed_out: 
         return {}
     values, interrupts = await read_thread_values(thread, user)
     pending = [item for task in interrupts.values() for item in task]
-    return {**values, INTERRUPT_KEY: pending} if pending else values
+    return {**_object(values), INTERRUPT_KEY: pending} if pending else values
 
 
-async def wait_for_result(run_id: str, thread_id: str, user: User) -> dict[str, Any]:
+async def wait_for_result(run_id: str, thread_id: str, user: User) -> Any:
     """The run's result once it ends, as ``wait_body`` sends it, for a caller that holds no connection open.
 
     Gives up waiting after ``BG_JOB_TIMEOUT_SECS`` and answers what the run has come to by then.

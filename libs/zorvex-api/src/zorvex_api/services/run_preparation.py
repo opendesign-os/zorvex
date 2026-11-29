@@ -112,13 +112,13 @@ def _content_text(content: Any) -> str:
     return ""
 
 
-def _thread_name(input_data: dict[str, Any] | None) -> str:
+def _thread_name(input_data: Any) -> str:
     """The first human message of the run input, shortened; empty when there is none.
 
     Messages name their sender in ``role`` (chat format) or ``type`` (LangChain
     format), and their content may be a string or a list of blocks.
     """
-    messages = (input_data or {}).get("messages")
+    messages = input_data.get("messages") if isinstance(input_data, dict) else None
     if not isinstance(messages, list):
         return ""
     for message in messages:

@@ -103,7 +103,7 @@ class StoreConfig(_Strict):
     index: StoreIndexConfig | None = None
     # Item expiry as in langgraph.json, merged over Zorvex's defaults (core.database).
     ttl: TTLConfig | None = None
-    # Namespace prefix -> User attributes that scope it (api.store).
+    # Namespace prefix -> the user attributes whose values share it (core.store).
     scopes: dict[str, Annotated[list[Annotated[str, Field(min_length=1)]], Field(min_length=1)]] = Field(
         default_factory=dict
     )

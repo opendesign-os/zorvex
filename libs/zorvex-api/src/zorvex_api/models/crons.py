@@ -7,9 +7,9 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from croniter import croniter
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from zorvex_api.models.entity_ids import MAX_ENTITY_ID_LENGTH
-from zorvex_api.models.enums import CronSortBy, Durability, MultitaskStrategy, OnCompletionBehavior, StreamMode
-from zorvex_api.models.runs import RunCreate, redact_webhook_url
+from zorvex_api.models.entity_ids import EntityId
+from zorvex_api.models.enums import CronSortBy, MultitaskStrategy, OnCompletionBehavior, StreamMode
+from zorvex_api.models.runs import Durable, RunCreate, redact_webhook_url
 from zorvex_api.models.search import SearchPage
 from zorvex_api.settings import settings
 
@@ -47,10 +47,12 @@ def _check_timezone(timezone: str | None) -> str | None:
     return timezone
 
 
-class _CronFields(BaseModel):
+class _CronFields(Durable):
     """What creating and updating a cron share: the payload of its runs and the options of its schedule."""
 
-    metadata: dict[str, Any] | None = None
+    metadata: dict[str, Any] | None = Field(
+        default=None, description="Metadata of the cron, which crons are searched by, assigned to each run it starts."
+    )
     config: dict[str, Any] | None = None
     context: dict[str, Any] | None = None
     interrupt_before: Literal["*"] | list[str] | None = None
@@ -62,7 +64,6 @@ class _CronFields(BaseModel):
     stream_subgraphs: bool | None = None
     stream_resumable: bool | None = None
     timezone: str | None = Field(default=None, max_length=_TIMEZONE_MAX_LEN)
-    durability: Durability | None = None
 
     _timezone = field_validator("timezone")(_check_timezone)
 
@@ -97,7 +98,7 @@ CRON_RUN_FIELDS: frozenset[str] = frozenset(
 
 
 class _NewCron(_CronFields):
-    assistant_id: str = Field(max_length=MAX_ENTITY_ID_LENGTH)
+    assistant_id: str = Field(description="The assistant's UUID, or a graph id for its system assistant.")
     schedule: str = Field(max_length=_SCHEDULE_MAX_LEN)
     input: Any = None
 
@@ -179,8 +180,8 @@ CronSelectField = Literal[
 class CronCountRequest(BaseModel):
     """Filters of POST /runs/crons/count; search takes them too."""
 
-    assistant_id: str | None = None
-    thread_id: str | None = None
+    assistant_id: EntityId | None = None
+    thread_id: EntityId | None = None
     metadata: dict[str, Any] | None = None
 
 

@@ -5,7 +5,7 @@ from typing import Any, Literal
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, computed_field
 
-from zorvex_api.models.entity_ids import ENTITY_ID_PATTERN, MAX_ENTITY_ID_LENGTH
+from zorvex_api.models.entity_ids import EntityId
 from zorvex_api.models.enums import AssistantSortBy, OnConflictBehavior
 from zorvex_api.models.search import SearchLimit, SearchOffset, SearchPage
 
@@ -13,17 +13,8 @@ from zorvex_api.models.search import SearchLimit, SearchOffset, SearchPage
 class AssistantCreate(BaseModel):
     """Request model for creating assistants"""
 
-    assistant_id: str | None = Field(
-        default=None,
-        min_length=1,
-        max_length=MAX_ENTITY_ID_LENGTH,
-        pattern=ENTITY_ID_PATTERN,
-        description=(
-            "Optional client-provided assistant ID. "
-            "Omit or null to let the server generate a UUID. "
-            f"When set, 1-{MAX_ENTITY_ID_LENGTH} characters and not blank "
-            "(must fit PostgreSQL btree keys uncompressed)."
-        ),
+    assistant_id: EntityId | None = Field(
+        default=None, description="A UUID of the client's; omitted or null, the server generates one."
     )
     name: str | None = Field(
         default=None,

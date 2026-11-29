@@ -1,9 +1,18 @@
-"""Shared bounds for client-provided entity ids."""
+"""Entity ids: UUIDs, as on the Agent Server, kept in their canonical form."""
 
-# Stay well under PostgreSQL btree's ~2704-byte index tuple cap even uncompressed.
-# LangGraph SDK has no cap; PostgresSaver docs recommend 255 characters.
-MAX_ENTITY_ID_LENGTH = 255
+from typing import Annotated
+from uuid import UUID
 
-# Rejects all-whitespace ids while keeping inner spaces; lands in the OpenAPI schema,
-# which a bare validator would not.
-ENTITY_ID_PATTERN = r"\S"
+from pydantic import AfterValidator, WithJsonSchema
+
+
+def canonical(value: str) -> str:
+    """*value* as its canonical UUID string, lowercase and hyphenated; anything else is no id."""
+    try:
+        return str(UUID(value))
+    except ValueError:
+        raise ValueError("must be a UUID") from None
+
+
+# A thread, run, assistant, cron or checkpoint id, wherever a client gives one.
+EntityId = Annotated[str, AfterValidator(canonical), WithJsonSchema({"type": "string", "format": "uuid"})]

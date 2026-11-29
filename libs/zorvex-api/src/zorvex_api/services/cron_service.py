@@ -72,7 +72,7 @@ class CronService:
         thread_id: str | None = None,
         assistant_filters: dict[str, Any] | None = None,
     ) -> CronResponse:
-        """Save a cron; the scheduler first fires it at the schedule's next time."""
+        """Save a cron; the scheduler first fires it at the schedule's next time, its runs acting as the caller."""
         request = await admit_webhook(request)
         cap = settings.cron.CRON_MAX_PER_USER
         if cap > 0:
@@ -95,6 +95,7 @@ class CronService:
             assistant_id=assistant.assistant_id,
             thread_id=thread_id,
             user_id=self.user.identity,
+            principal=self.user.model_dump(mode="json"),
             schedule=request.schedule,
             timezone=request.timezone,
             payload=_payload(request),
@@ -112,12 +113,15 @@ class CronService:
         return CronResponse.model_validate(cron)
 
     async def update_cron(self, cron_id: str, request: CronUpdate, *, filters: dict[str, Any] | None) -> CronResponse:
-        """Change the fields the request sets; an explicit null clears end_time, or the webhook."""
+        """Change the fields the request sets; an explicit null clears end_time, or the webhook.
+
+        The cron's runs then act as the caller as they are now: their attributes may have changed.
+        """
         # Before the row lock: the check can wait on DNS.
         request = await admit_webhook(request)
         cron = await self._owned(cron_id, filters, lock=True)
         now = datetime.now(UTC)
-        values: dict[str, Any] = {"updated_at": now}
+        values: dict[str, Any] = {"updated_at": now, "principal": self.user.model_dump(mode="json")}
         for field in ("schedule", "timezone", "on_run_completed", "enabled"):
             if (value := getattr(request, field)) is not None:
                 values[field] = value
@@ -165,7 +169,7 @@ class CronService:
         """The caller's crons, narrowed by the request's filters and the handler's."""
         conditions = [CronORM.user_id == self.user.identity, build_metadata_filter(CronORM.metadata_dict, filters)]
         if request.assistant_id is not None:
-            conditions.append(CronORM.assistant_id == self.langgraph_service.assistant_id(request.assistant_id))
+            conditions.append(CronORM.assistant_id == request.assistant_id)
         if request.thread_id is not None:
             conditions.append(CronORM.thread_id == request.thread_id)
         if request.metadata:

@@ -28,15 +28,20 @@ _POLL_SECONDS = 5
 _CLAIM = timedelta(minutes=5)
 
 
-async def start_cron_run(session: AsyncSession, cron: CronORM, user: User) -> Run:
-    """Create one run from the cron's payload, on the cron's thread or on a new one.
+async def start_cron_run(session: AsyncSession, cron: CronORM) -> Run:
+    """Create one run from the cron's payload, on the cron's thread or on a new one, as the cron's principal.
 
-    Saving the cron authorized its runs, so they are not authorized again. A new
-    thread is deleted once the run has finished, unless the cron keeps it. The
-    cron's own metadata is for searching crons; its runs do not carry it.
+    The principal is the user who last saved the cron, and the run acts as they
+    do through the API: their store namespaces, the attributes ``store.scopes``
+    reads, their permissions. Saving the cron authorized its runs, so they are
+    not authorized again. Each run carries the cron's metadata, as the SDK
+    documents, and so does a new thread: what the ``crons.create`` handler added
+    there, such as the key its filters match, keeps the thread visible to its user.
+    A new thread is deleted once the run has finished, unless the cron keeps it.
     """
+    user = User.model_validate(cron.principal)
     launch = Launch(cron_id=cron.cron_id)
-    fields = {"assistant_id": cron.assistant_id, **cron.payload}
+    fields = {"assistant_id": cron.assistant_id, **cron.payload, "metadata": cron.metadata_dict}
     if cron.thread_id is not None:
         return await prepare_run(
             session, cron.thread_id, RunCreate.model_validate(fields), user, authorize=None, launch=launch
@@ -89,9 +94,8 @@ async def _advance(session: AsyncSession, cron: CronORM) -> None:
 
 async def _fire(session: AsyncSession, cron: CronORM) -> None:
     """Start the cron's run and move the cron on; a run that cannot start leaves the cron to the next tick."""
-    user = User(identity=cron.user_id, display_name="cron-scheduler")
     try:
-        run = await start_cron_run(session, cron, user)
+        run = await start_cron_run(session, cron)
     except HTTPException as exc:
         logger.error("Cron run creation failed", cron_id=cron.cron_id, status_code=exc.status_code, detail=exc.detail)
     except Exception:

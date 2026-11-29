@@ -1,4 +1,4 @@
-.PHONY: help dev-install format check openapi build clean run chart
+.PHONY: help dev-install format check openapi baseline build clean run chart
 
 help:
 	@echo "make dev-install  Install the workspace and its git hooks"
@@ -6,6 +6,7 @@ help:
 	@echo "make format       Format and fix the code with ruff"
 	@echo "make check        Run CI's checks: format, lint, types, security, generated spec"
 	@echo "make openapi      Regenerate docs/openapi.json from the code"
+	@echo "make baseline     Regenerate the database baseline from the ORM (DATABASE_URI: an empty database)"
 	@echo "make build        Build zorvex-api and zorvex-cli into dist/, as a release does"
 	@echo "make chart        Lint, render and validate the Helm chart (needs Docker)"
 	@echo "make clean        Remove caches and build output"
@@ -31,6 +32,10 @@ check:
 
 openapi:
 	uv run --package zorvex-api python scripts/export_openapi.py
+
+baseline:
+	rm -f libs/zorvex-api/alembic/versions/0001_baseline.py
+	cd libs/zorvex-api && uv run alembic revision --autogenerate -m baseline --rev-id 0001
 
 build:
 	rm -rf dist

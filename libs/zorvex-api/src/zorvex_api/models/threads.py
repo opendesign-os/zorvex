@@ -2,11 +2,11 @@
 
 import re
 from datetime import UTC, datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
 
-from zorvex_api.models.entity_ids import ENTITY_ID_PATTERN, MAX_ENTITY_ID_LENGTH
+from zorvex_api.models.entity_ids import EntityId
 from zorvex_api.models.enums import OnConflictBehavior, PruneStrategy, ThreadSortBy, ThreadStatus
 from zorvex_api.models.search import SearchPage
 
@@ -31,17 +31,9 @@ class ThreadCreate(BaseModel):
     """Request model for creating threads"""
 
     metadata: dict[str, Any] | None = Field(default=None, description="Thread metadata")
-    thread_id: str | None = Field(
+    thread_id: EntityId | None = Field(
         default=None,
-        min_length=1,
-        max_length=MAX_ENTITY_ID_LENGTH,
-        pattern=ENTITY_ID_PATTERN,
-        description=(
-            "Optional client-provided thread ID for idempotent creation. "
-            "Omit or null to let the server generate a UUID. "
-            f"When set, 1–{MAX_ENTITY_ID_LENGTH} characters and not blank "
-            "(must fit PostgreSQL btree keys uncompressed)."
-        ),
+        description="A UUID of the client's for idempotent creation; omitted or null, the server generates one.",
     )
     if_exists: OnConflictBehavior = Field(
         default="raise", description="Behavior when thread exists: 'raise' (default) or 'do_nothing'"
@@ -85,7 +77,7 @@ class ThreadUpdate(BaseModel):
 class ThreadPruneRequest(BaseModel):
     """Request body for POST /threads/prune"""
 
-    thread_ids: list[str] = Field(description="Threads to prune. Ids the caller cannot see are skipped.")
+    thread_ids: list[EntityId] = Field(description="Threads to prune. Ids the caller cannot see are skipped.")
     strategy: PruneStrategy = Field(
         default="delete",
         description="'delete' removes the threads entirely; 'keep_latest' keeps each thread and its latest state.",
@@ -137,7 +129,10 @@ class Thread(BaseModel):
             "configurable. The thread's graph is built with it to read and update the thread's state."
         ),
     )
-    values: dict[str, Any] = Field(default_factory=dict, description="The current state of the thread.")
+    values: Any = Field(
+        default_factory=dict,
+        description="The current state of the thread: an object for a graph of channels, any JSON for an entrypoint.",
+    )
     interrupts: dict[str, list[dict[str, Any]]] = Field(
         default_factory=dict,
         description="The current interrupts of the thread, by the id of the task that raised them.",
@@ -183,6 +178,12 @@ class ThreadCountRequest(BaseModel):
     """Filters of POST /threads/count; search takes them too."""
 
     metadata: dict[str, Any] | None = Field(default=None, description="Metadata filters")
+    metadata_any: list[Annotated[dict[str, Any], Field(min_length=1)]] | None = Field(
+        default=None,
+        min_length=1,
+        description="Only threads whose metadata contains at least one of these objects. Uses the same "
+        "matching as `metadata` and is ANDed with every other filter.",
+    )
     exclude_metadata: dict[str, Any] | list[dict[str, Any]] | None = Field(
         default=None,
         description="Exclude threads whose metadata contains this object, or any object in this list. Uses the "
@@ -219,7 +220,7 @@ class ThreadSearchRequest(ThreadCountRequest, SearchPage[ThreadSelectField]):
 
     sort_by: ThreadSortBy = Field(default="created_at", description="Field to sort by.")
 
-    ids: list[str] | None = Field(default=None, description="Restrict results to these thread IDs")
+    ids: list[EntityId] | None = Field(default=None, description="Restrict results to these thread IDs")
     extract: dict[str, str] | None = Field(
         default=None,
         max_length=10,
@@ -258,7 +259,9 @@ class ThreadCheckpointPostRequest(BaseModel):
 class ThreadState(BaseModel):
     """Thread state model for history endpoint"""
 
-    values: dict[str, Any] = Field(description="Channel values (messages, etc.)")
+    values: Any = Field(
+        description="The state's values: an object for a graph of channels, any JSON for an entrypoint."
+    )
     next: list[str] = Field(default_factory=list, description="Next nodes to execute")
     tasks: list[dict[str, Any]] = Field(default_factory=list, description="Tasks to execute")
     interrupts: list[dict[str, Any]] = Field(default_factory=list, description="Interrupt data")
@@ -271,11 +274,9 @@ class ThreadState(BaseModel):
 class ThreadStateUpdate(BaseModel):
     """Request model for updating thread state"""
 
-    values: dict[str, Any] | list[dict[str, Any]] | None = Field(
-        default=None, description="The values to update the state with"
-    )
+    values: dict[str, Any] | list[Any] | None = Field(default=None, description="The values to update the state with")
     checkpoint: dict[str, Any] | None = Field(default=None, description="The checkpoint to update the state of")
-    checkpoint_id: str | None = Field(default=None, description="Optional checkpoint ID to update from")
+    checkpoint_id: EntityId | None = Field(default=None, description="Optional checkpoint ID to update from")
     as_node: str | None = Field(default=None, description="Update the state as if this node had just executed")
 
 

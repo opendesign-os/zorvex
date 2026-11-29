@@ -19,6 +19,7 @@ from zorvex_api.core.database import db_manager
 from zorvex_api.core.orm import Run as RunORM
 from zorvex_api.core.orm import SessionDep
 from zorvex_api.models import Run, RunCreate, RunsCancel
+from zorvex_api.models.entity_ids import EntityId
 from zorvex_api.models.enums import ACTIVE_RUN_STATUSES, TERMINAL_RUN_STATUSES, RunCancellationAction, RunStatus
 from zorvex_api.models.errors import CONFLICT, NOT_FOUND, SSE_RESPONSE
 from zorvex_api.models.runs import RUN_EXECUTION_PARAMS_FIELDS, RunSelectField, run_fields_from_execution_params
@@ -93,7 +94,7 @@ def run_location(run: Run) -> dict[str, str]:
 
 @router.post("/threads/{thread_id}/runs", response_model=Run, responses={**NOT_FOUND, **CONFLICT})
 async def create_run(
-    thread_id: str,
+    thread_id: EntityId,
     request: RunCreate,
     session: SessionDep,
     response: Response,
@@ -114,7 +115,7 @@ async def create_run(
 
 @router.post("/threads/{thread_id}/runs/stream", responses={**SSE_RESPONSE, **NOT_FOUND, **CONFLICT})
 async def create_and_stream_run(
-    thread_id: str,
+    thread_id: EntityId,
     request: RunCreate,
     session: SessionDep,
     namespace: NamespaceQuery = None,
@@ -141,8 +142,8 @@ async def create_and_stream_run(
 
 @router.get("/threads/{thread_id}/runs/{run_id}", response_model=Run, responses={**NOT_FOUND})
 async def get_run(
-    thread_id: str,
-    run_id: str,
+    thread_id: EntityId,
+    run_id: EntityId,
     session: SessionDep,
     authorize: Authorization = Authorize("threads", "read"),
 ) -> Run:
@@ -160,7 +161,7 @@ async def get_run(
 
 @router.get("/threads/{thread_id}/runs", response_model=list[Run], responses={**NOT_FOUND})
 async def list_runs(
-    thread_id: str,
+    thread_id: EntityId,
     session: SessionDep,
     limit: int = Query(10, ge=1, le=MAX_LIMIT, description="Maximum number of runs to return"),
     offset: int = Query(0, ge=0, description="Number of runs to skip for pagination"),
@@ -179,9 +180,11 @@ async def list_runs(
 
     Returns runs ordered by creation time (newest first). Use `status` to
     filter, `limit`/`offset` to paginate and `select` to return only some fields.
+    A thread the caller cannot see is not found (404).
     """
     user = authorize.user
     filters = await authorize({"thread_id": thread_id, "status": status, "limit": limit, "offset": offset})
+    await owned_thread(session, thread_id, user, filters=filters)
     stmt = (
         select(RunORM)
         .where(
@@ -193,7 +196,6 @@ async def list_runs(
         .offset(offset)
         .order_by(RunORM.created_at.desc())
     )
-    stmt = on_visible_threads(stmt, filters)
     names: list[str] | None = list(dict.fromkeys(fields)) if fields else None
     if names:
         # Unselected columns stay out of the query: one run's output can be the whole thread history.
@@ -219,8 +221,8 @@ def _selected_run_fields(row: RunORM, names: list[str]) -> dict[str, Any]:
 
 @router.get("/threads/{thread_id}/runs/{run_id}/join", responses={**NOT_FOUND})
 async def join_run(
-    thread_id: str,
-    run_id: str,
+    thread_id: EntityId,
+    run_id: EntityId,
     request: Request,
     session: SessionDep,
     cancel_on_disconnect: bool = Query(False, description="Cancel the run when this client disconnects."),
@@ -253,7 +255,7 @@ async def join_run(
 
 @router.post("/threads/{thread_id}/runs/wait", responses={**NOT_FOUND, **CONFLICT})
 async def wait_for_run(
-    thread_id: str,
+    thread_id: EntityId,
     request: RunCreate,
     session: SessionDep,
     http: Request,
@@ -280,8 +282,8 @@ async def wait_for_run(
 
 @router.get("/threads/{thread_id}/runs/{run_id}/stream", responses={**SSE_RESPONSE, **NOT_FOUND})
 async def stream_run(
-    thread_id: str,
-    run_id: str,
+    thread_id: EntityId,
+    run_id: EntityId,
     session: SessionDep,
     last_event_id: str | None = Header(None, alias="Last-Event-ID"),
     stream_mode: list[str] | None = Query(
@@ -342,8 +344,8 @@ async def stream_run(
     },
 )
 async def cancel_run_endpoint(
-    thread_id: str,
-    run_id: str,
+    thread_id: EntityId,
+    run_id: EntityId,
     session: SessionDep,
     wait: bool = Query(False, description="Answer once the run has stopped, with its result, as join does."),
     action: RunCancellationAction = Query(_CANCEL_ACTION_DEFAULT, description=_CANCEL_ACTION_DOC),
@@ -418,8 +420,8 @@ async def cancel_runs(
 
 @router.delete("/threads/{thread_id}/runs/{run_id}", status_code=204, responses={**NOT_FOUND})
 async def delete_run(
-    thread_id: str,
-    run_id: str,
+    thread_id: EntityId,
+    run_id: EntityId,
     session: SessionDep,
     authorize: Authorization = Authorize("threads", "delete"),
 ) -> None:

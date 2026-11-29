@@ -106,6 +106,7 @@ async def info() -> Info:
             "mcp": not load_config().http.disable_mcp,
             "stream_namespaces": True,
             "stream_lifecycle": True,
+            "cron_stream_lifecycle": True,
             "strict_resume": True,
         },
         host={

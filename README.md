@@ -91,7 +91,7 @@ asyncio.run(main())
 | `env` | 一个 `.env` 文件，或直接写出的变量 |
 | `auth.path` | 一个 `langgraph_sdk.Auth`：识别调用方，并决定其可读写的内容 |
 | `http` | 自定义路由（`app`）、CORS、run 可见的请求头、各项 `disable_*` 开关、`mount_prefix` |
-| `store` | 语义检索索引（需要 pgvector）与条目 TTL；或用 `path` 指定自己的 `BaseStore` |
+| `store` | 语义检索索引（需要 pgvector）、条目 TTL、按用户属性共享的命名空间（`scopes`）；或用 `path` 指定自己的 `BaseStore` |
 | `checkpointer` | thread TTL（分钟）、序列化器、durability；或用 `path` 指定自己的 `BaseCheckpointSaver` |
 | `encryption.path` | 对静态数据加密的 LangGraph `CipherProtocol`，例如内置的 `zorvex_api.core.encryption:aes_gcm` |
 | `webhooks` | 允许 run 回调的 URL，以及回调携带的请求头 |
@@ -147,6 +147,13 @@ asyncio.run(main())
 Zorvex 遵循 LangSmith Agent Server（`langgraph-api` 0.19）的 API：其文档中的端点、请求字段与响应，以及
 LangGraph SDK 发出的所有调用。接口规范见 [`docs/openapi.json`](docs/openapi.json)。
 
+与 Agent Server 不同，store 按用户隔离：store 存放智能体为用户记住的记忆与偏好，每个用户只读写自己的命名空间，
+通过 API 与在自己的 run 中（`runtime.store`、工厂函数的 `ServerRuntime`）看到的是同一份数据。客户端与图使用的
+命名空间不含作用域，条目实际存放在 `("users", <identity>)` 之下。`store.scopes` 让以某个前缀开头的命名空间在
+指定属性相同的用户之间共享，例如 `{"org": ["org_id"]}`。`@auth.on.store` 处理器照常生效，它看到的是加上作用域
+之前的命名空间。cron 触发的 run 以最近一次保存（创建或更新）该 cron 的用户身份运行，带着其属性与权限，因此读写
+的也是该用户的记忆。
+
 不支持：JavaScript 图；`langgraph_sdk.Encryption` 处理器（加密改用 LangGraph 的 `CipherProtocol`）；LangSmith API
 密钥鉴权；A2A 0.3（A2A 端点只支持 A2A 1.0）。LangSmith 控制面（部署、版本、托管式自动扩缩）不在 Zorvex 范围内。
 
@@ -168,7 +175,7 @@ make run            # 用本仓库的 zorvex.json 运行 zorvex dev
 | `scripts/` | 导出规范与发布版本检查 |
 
 `make check` 运行 CI 中的检查：格式、lint、类型（ty）、安全（bandit）以及 API 规范；修改 API 后用
-`make openapi` 重新生成规范。`make format` 自动修复能修复的问题，`make chart`（需要 Docker）按 CI 的方式校验 Helm
+`make openapi` 重新生成规范。数据库只有一个基线迁移：修改 `core/orm.py` 后，让 `DATABASE_URI` 指向一个空库，用 `make baseline` 由 ORM 重新生成（Alembic autogenerate），已有的数据库需要重建。`make format` 自动修复能修复的问题，`make chart`（需要 Docker）按 CI 的方式校验 Helm
 chart，`make build` 把两个包构建到 `dist/`。`make run` 使用本仓库 `docker-compose.yml` 中的 PostgreSQL。
 
 ### 发布

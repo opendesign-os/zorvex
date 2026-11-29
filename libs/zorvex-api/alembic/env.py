@@ -2,10 +2,13 @@
 
 import threading
 from logging.config import fileConfig
+from typing import Any, Literal
 
 import psycopg
 from alembic import context
+from alembic.autogenerate.api import AutogenContext
 from sqlalchemy import create_engine, pool
+from sqlalchemy.types import TypeDecorator
 
 from zorvex_api.core.orm import Base
 from zorvex_api.settings import settings
@@ -23,6 +26,14 @@ target_metadata = Base.metadata
 def _include_name(name: str | None, type_: str, _parent_names: object) -> bool:
     """Autogenerate compares Zorvex's tables only."""
     return type_ != "table" or name in target_metadata.tables
+
+
+def _render_item(type_: str, obj: Any, autogen_context: AutogenContext) -> str | Literal[False]:
+    """A column type of the ORM's own renders as the PostgreSQL type it stores, so revisions import no app code."""
+    if type_ == "type" and isinstance(obj, TypeDecorator):
+        autogen_context.imports.add("from sqlalchemy.dialects import postgresql")
+        return autogen_context.migration_context.impl.render_type(obj.impl_instance, autogen_context)
+    return False
 
 
 def run_migrations_offline() -> None:
@@ -46,7 +57,12 @@ def run_migrations_online() -> None:
         poolclass=pool.NullPool,
     )
     with engine.connect() as connection:
-        context.configure(connection=connection, target_metadata=target_metadata, include_name=_include_name)
+        context.configure(
+            connection=connection,
+            target_metadata=target_metadata,
+            include_name=_include_name,
+            render_item=_render_item,
+        )
         with context.begin_transaction():
             context.run_migrations()
     engine.dispose()

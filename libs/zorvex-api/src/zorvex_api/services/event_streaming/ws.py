@@ -27,6 +27,7 @@ from zorvex_api.core.auth import require_auth
 from zorvex_api.core.authorization import Authorization
 from zorvex_api.core.orm import get_session_maker
 from zorvex_api.models import User
+from zorvex_api.models.entity_ids import canonical
 from zorvex_api.services.event_streaming.commands import INVALID_COMMAND, handle_command
 from zorvex_api.services.event_streaming.protocol import Response, build_error, build_success
 from zorvex_api.services.event_streaming.session import RunLister, ThreadEventSession, validate_channels
@@ -41,7 +42,7 @@ _UNSUBSCRIBE = "subscription.unsubscribe"
 
 class _Socket:
     def __init__(
-        self, websocket: WebSocket, thread_id: str, authorize: Authorization, lister: Callable[[User], RunLister]
+        self, websocket: WebSocket, thread_id: str, authorize: Authorization, lister: Callable[[str, User], RunLister]
     ) -> None:
         self.websocket = websocket
         self.thread_id = thread_id
@@ -79,7 +80,7 @@ class _Socket:
         namespaces = params.get("namespaces")
         session = ThreadEventSession(
             channels=channels,
-            list_run_ids=self.lister(self.user),
+            list_run_ids=self.lister(self.thread_id, self.user),
             since=since if isinstance(since, int) and not isinstance(since, bool) and since >= 0 else None,
             namespaces=[list(ns) for ns in namespaces if isinstance(ns, list)]
             if isinstance(namespaces, list)
@@ -126,9 +127,14 @@ class _Socket:
         self.subscriptions.clear()
 
 
-async def serve(websocket: WebSocket, thread_id: str, lister: Callable[[User], RunLister]) -> None:
-    """Serve one client's socket on *thread_id* until it goes."""
+async def serve(websocket: WebSocket, thread_id: str, lister: Callable[[str, User], RunLister]) -> None:
+    """Serve one client's socket on *thread_id* until it goes; an id that is no UUID closes it with 4422."""
     await websocket.accept()
+    try:
+        thread_id = canonical(thread_id)
+    except ValueError:
+        await websocket.close(code=4422)
+        return
     try:
         user = await require_auth(websocket)
         # A graph's own socket is trusted, as its loopback requests are.

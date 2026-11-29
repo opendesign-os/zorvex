@@ -197,8 +197,8 @@ class _FinalState:
     __slots__ = ("has_next", "interrupts", "values")
 
     def __init__(self) -> None:
-        # None while unknown: the run stopped before its state could be read.
-        self.values: dict[str, Any] | None = None
+        # has_next is None while unknown: the run stopped before its state could be read.
+        self.values: Any = None
         self.interrupts: dict[str, Any] | None = None
         self.has_next: bool | None = None
 
@@ -210,10 +210,11 @@ class _FinalState:
         else idle; it keeps the values and interrupts the run left, when known.
         A resume strict resume refused wrote nothing, so its thread still waits.
         """
-        failed = status in ("error", "timeout") and (error or {}).get("error") != "UnknownInterruptError"
+        refused = status in ("error", "timeout") and (error or {}).get("error") == "UnknownInterruptError"
+        failed = status in ("error", "timeout") and not refused
         thread_status: ThreadStatus = "error" if failed else "interrupted" if self.has_next else "idle"
-        state = None if self.values is None else {"values": self.values, "interrupts": self.interrupts or {}}
-        return Ending(status, thread_status, error, state)
+        state = None if self.has_next is None else {"values": self.values, "interrupts": self.interrupts or {}}
+        return Ending(status, thread_status, error, state, refused_resume=refused)
 
 
 async def _read_final_state(graph: Pregel, job: RunJob, final: _FinalState) -> None:

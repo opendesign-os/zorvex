@@ -15,6 +15,7 @@ from zorvex_api.models import (
     AssistantUpdate,
 )
 from zorvex_api.models.assistants import AssistantVersionsRequest
+from zorvex_api.models.entity_ids import EntityId
 from zorvex_api.models.errors import CONFLICT, NOT_FOUND
 from zorvex_api.services.assistant_service import AssistantService, get_assistant_service
 
@@ -77,7 +78,7 @@ async def count_assistants(
     responses={**NOT_FOUND},
 )
 async def get_assistant(
-    assistant_id: str,
+    assistant_id: EntityId,
     service: AssistantService = Depends(get_assistant_service),
     authorize: Authorization = Authorize("assistants", "read"),
 ):
@@ -95,7 +96,7 @@ async def get_assistant(
     responses={**NOT_FOUND},
 )
 async def update_assistant(
-    assistant_id: str,
+    assistant_id: EntityId,
     request: AssistantUpdate,
     service: AssistantService = Depends(get_assistant_service),
     authorize: Authorization = Authorize("assistants", "update"),
@@ -108,21 +109,21 @@ async def update_assistant(
     return await service.update_assistant(authorize, assistant_id, request)
 
 
-@router.delete("/assistants/{assistant_id}", responses={**NOT_FOUND})
+@router.delete("/assistants/{assistant_id}", status_code=204, responses={**NOT_FOUND})
 async def delete_assistant(
-    assistant_id: str,
+    assistant_id: EntityId,
     delete_threads: bool = Query(
         False, description="Also delete threads bound to this assistant, with their runs and checkpoints."
     ),
     service: AssistantService = Depends(get_assistant_service),
     authorize: Authorization = Authorize("assistants", "delete"),
-):
+) -> None:
     """Delete an assistant by its ID.
 
     Permanently removes the assistant and all of its versions. This action
     cannot be undone.
     """
-    return await service.delete_assistant(authorize, assistant_id, delete_threads=delete_threads)
+    await service.delete_assistant(authorize, assistant_id, delete_threads=delete_threads)
 
 
 @router.post(
@@ -131,7 +132,7 @@ async def delete_assistant(
     responses={**NOT_FOUND},
 )
 async def set_assistant_latest(
-    assistant_id: str,
+    assistant_id: EntityId,
     version: int = Body(..., embed=True, description="The version number to set as latest."),
     service: AssistantService = Depends(get_assistant_service),
     authorize: Authorization = Authorize("assistants", "update"),
@@ -150,7 +151,7 @@ async def set_assistant_latest(
     responses={**NOT_FOUND},
 )
 async def list_assistant_versions(
-    assistant_id: str,
+    assistant_id: EntityId,
     request: AssistantVersionsRequest | None = None,
     service: AssistantService = Depends(get_assistant_service),
     authorize: Authorization = Authorize("assistants", "search"),
@@ -170,7 +171,7 @@ async def list_assistant_versions(
     responses={**NOT_FOUND},
 )
 async def get_assistant_schemas(
-    assistant_id: str,
+    assistant_id: EntityId,
     service: AssistantService = Depends(get_assistant_service),
     authorize: Authorization = Authorize("assistants", "read"),
 ):
@@ -185,7 +186,7 @@ async def get_assistant_schemas(
 
 @router.get("/assistants/{assistant_id}/graph", responses={**NOT_FOUND})
 async def get_assistant_graph(
-    assistant_id: str,
+    assistant_id: EntityId,
     xray: bool | int = Query(
         False, description="Expand subgraph nodes. Pass true or a depth integer to control nesting."
     ),
@@ -203,7 +204,7 @@ async def get_assistant_graph(
 
 @router.get("/assistants/{assistant_id}/subgraphs", responses={**NOT_FOUND})
 async def get_assistant_subgraphs(
-    assistant_id: str,
+    assistant_id: EntityId,
     recurse: bool = Query(False, description="Recursively include nested subgraphs."),
     service: AssistantService = Depends(get_assistant_service),
     authorize: Authorization = Authorize("assistants", "read"),
@@ -219,7 +220,7 @@ async def get_assistant_subgraphs(
 
 @router.get("/assistants/{assistant_id}/subgraphs/{namespace}", responses={**NOT_FOUND})
 async def get_assistant_subgraphs_by_namespace(
-    assistant_id: str,
+    assistant_id: EntityId,
     namespace: str,
     recurse: bool = Query(False, description="Recursively include nested subgraphs."),
     service: AssistantService = Depends(get_assistant_service),

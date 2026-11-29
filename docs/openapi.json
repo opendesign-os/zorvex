@@ -395,6 +395,7 @@
             "required": true,
             "schema": {
               "type": "string",
+              "format": "uuid",
               "title": "Assistant Id"
             }
           }
@@ -466,6 +467,7 @@
             "required": true,
             "schema": {
               "type": "string",
+              "format": "uuid",
               "title": "Assistant Id"
             }
           }
@@ -547,6 +549,7 @@
             "required": true,
             "schema": {
               "type": "string",
+              "format": "uuid",
               "title": "Assistant Id"
             }
           },
@@ -564,13 +567,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
+          "204": {
+            "description": "Successful Response"
           },
           "401": {
             "description": "Authentication failed",
@@ -630,6 +628,7 @@
             "required": true,
             "schema": {
               "type": "string",
+              "format": "uuid",
               "title": "Assistant Id"
             }
           }
@@ -713,6 +712,7 @@
             "required": true,
             "schema": {
               "type": "string",
+              "format": "uuid",
               "title": "Assistant Id"
             }
           }
@@ -807,6 +807,7 @@
             "required": true,
             "schema": {
               "type": "string",
+              "format": "uuid",
               "title": "Assistant Id"
             }
           }
@@ -880,6 +881,7 @@
             "required": true,
             "schema": {
               "type": "string",
+              "format": "uuid",
               "title": "Assistant Id"
             }
           },
@@ -970,6 +972,7 @@
             "required": true,
             "schema": {
               "type": "string",
+              "format": "uuid",
               "title": "Assistant Id"
             }
           },
@@ -1053,6 +1056,7 @@
             "required": true,
             "schema": {
               "type": "string",
+              "format": "uuid",
               "title": "Assistant Id"
             }
           },
@@ -1217,6 +1221,7 @@
             "required": true,
             "schema": {
               "type": "string",
+              "format": "uuid",
               "title": "Thread Id"
             }
           },
@@ -1306,6 +1311,7 @@
             "required": true,
             "schema": {
               "type": "string",
+              "format": "uuid",
               "title": "Thread Id"
             }
           },
@@ -1405,6 +1411,7 @@
             "required": true,
             "schema": {
               "type": "string",
+              "format": "uuid",
               "title": "Thread Id"
             }
           }
@@ -1481,6 +1488,7 @@
             "required": true,
             "schema": {
               "type": "string",
+              "format": "uuid",
               "title": "Thread Id"
             }
           },
@@ -1603,6 +1611,7 @@
             "required": true,
             "schema": {
               "type": "string",
+              "format": "uuid",
               "title": "Thread Id"
             }
           },
@@ -1707,6 +1716,7 @@
             "required": true,
             "schema": {
               "type": "string",
+              "format": "uuid",
               "title": "Thread Id"
             }
           }
@@ -1800,6 +1810,7 @@
             "required": true,
             "schema": {
               "type": "string",
+              "format": "uuid",
               "title": "Thread Id"
             }
           },
@@ -1809,6 +1820,7 @@
             "required": true,
             "schema": {
               "type": "string",
+              "format": "uuid",
               "title": "Checkpoint Id"
             }
           },
@@ -1915,6 +1927,7 @@
             "required": true,
             "schema": {
               "type": "string",
+              "format": "uuid",
               "title": "Thread Id"
             }
           }
@@ -1998,6 +2011,7 @@
             "required": true,
             "schema": {
               "type": "string",
+              "format": "uuid",
               "title": "Thread Id"
             }
           },
@@ -2126,6 +2140,7 @@
             "required": true,
             "schema": {
               "type": "string",
+              "format": "uuid",
               "title": "Thread Id"
             }
           }
@@ -2213,6 +2228,7 @@
             "required": true,
             "schema": {
               "type": "string",
+              "format": "uuid",
               "title": "Thread Id"
             }
           }
@@ -2411,6 +2427,7 @@
             "required": true,
             "schema": {
               "type": "string",
+              "format": "uuid",
               "title": "Thread Id"
             }
           }
@@ -2550,6 +2567,7 @@
             "required": true,
             "schema": {
               "type": "string",
+              "format": "uuid",
               "title": "Thread Id"
             }
           }
@@ -2632,7 +2650,7 @@
           "Thread Runs"
         ],
         "summary": "List Runs",
-        "description": "List runs for a thread.\n\nReturns runs ordered by creation time (newest first). Use `status` to\nfilter, `limit`/`offset` to paginate and `select` to return only some fields.",
+        "description": "List runs for a thread.\n\nReturns runs ordered by creation time (newest first). Use `status` to\nfilter, `limit`/`offset` to paginate and `select` to return only some fields.\nA thread the caller cannot see is not found (404).",
         "operationId": "list_runs_threads__thread_id__runs_get",
         "parameters": [
           {
@@ -2641,6 +2659,7 @@
             "required": true,
             "schema": {
               "type": "string",
+              "format": "uuid",
               "title": "Thread Id"
             }
           },
@@ -2717,6 +2736,7 @@
                       "created_at",
                       "updated_at",
                       "cancel_reason",
+                      "refused_resume",
                       "priority",
                       "langsmith_session_name"
                     ],
@@ -2806,6 +2826,7 @@
             "required": true,
             "schema": {
               "type": "string",
+              "format": "uuid",
               "title": "Thread Id"
             }
           },
@@ -2923,6 +2944,7 @@
             "required": true,
             "schema": {
               "type": "string",
+              "format": "uuid",
               "title": "Thread Id"
             }
           },
@@ -2932,6 +2954,7 @@
             "required": true,
             "schema": {
               "type": "string",
+              "format": "uuid",
               "title": "Run Id"
             }
           }
@@ -3003,6 +3026,7 @@
             "required": true,
             "schema": {
               "type": "string",
+              "format": "uuid",
               "title": "Thread Id"
             }
           },
@@ -3012,6 +3036,7 @@
             "required": true,
             "schema": {
               "type": "string",
+              "format": "uuid",
               "title": "Run Id"
             }
           }
@@ -3078,6 +3103,7 @@
             "required": true,
             "schema": {
               "type": "string",
+              "format": "uuid",
               "title": "Thread Id"
             }
           },
@@ -3087,6 +3113,7 @@
             "required": true,
             "schema": {
               "type": "string",
+              "format": "uuid",
               "title": "Run Id"
             }
           },
@@ -3170,6 +3197,7 @@
             "required": true,
             "schema": {
               "type": "string",
+              "format": "uuid",
               "title": "Thread Id"
             }
           }
@@ -3261,6 +3289,7 @@
             "required": true,
             "schema": {
               "type": "string",
+              "format": "uuid",
               "title": "Thread Id"
             }
           },
@@ -3270,6 +3299,7 @@
             "required": true,
             "schema": {
               "type": "string",
+              "format": "uuid",
               "title": "Run Id"
             }
           },
@@ -3435,6 +3465,7 @@
             "required": true,
             "schema": {
               "type": "string",
+              "format": "uuid",
               "title": "Thread Id"
             }
           },
@@ -3444,6 +3475,7 @@
             "required": true,
             "schema": {
               "type": "string",
+              "format": "uuid",
               "title": "Run Id"
             }
           },
@@ -4081,6 +4113,7 @@
             "required": true,
             "schema": {
               "type": "string",
+              "format": "uuid",
               "title": "Thread Id"
             }
           }
@@ -4164,6 +4197,7 @@
             "required": true,
             "schema": {
               "type": "string",
+              "format": "uuid",
               "title": "Cron Id"
             }
           }
@@ -4245,6 +4279,7 @@
             "required": true,
             "schema": {
               "type": "string",
+              "format": "uuid",
               "title": "Cron Id"
             }
           }
@@ -4309,6 +4344,7 @@
             "required": true,
             "schema": {
               "type": "string",
+              "format": "uuid",
               "title": "Cron Id"
             }
           }
@@ -4555,7 +4591,7 @@
           "Store"
         ],
         "summary": "Get Store Item",
-        "description": "Get an item from the store by key.\n\nReturns 400 without a key, 404 if no item exists at the given namespace and key.",
+        "description": "Get an item from the store by key.\n\nAnswers null when no item exists at the namespace and key, as the Agent\nServer does, and 400 without a key.",
         "operationId": "get_store_item_store_items_get",
         "parameters": [
           {
@@ -4613,7 +4649,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/StoreItem"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/StoreItem"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Get Store Item Store Items Get"
                 }
               }
             }
@@ -4650,16 +4694,6 @@
           },
           "400": {
             "description": "Invalid request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AgentProtocolError"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Resource not found",
             "content": {
               "application/json": {
                 "schema": {
@@ -4730,7 +4764,7 @@
           "Store"
         ],
         "summary": "Search Store Items",
-        "description": "Search items in the store.\n\nFilter items by namespace prefix, key-value metadata filters, or semantic\nquery. Results are paginated via `limit` and `offset`.",
+        "description": "Search items in the store.\n\nFilter items by namespace prefix, key-value metadata filters, or semantic\nquery. Results are paginated via `limit` and `offset`. An empty prefix\nsearches the caller's own namespaces; a `store.scopes` prefix, that scope.",
         "operationId": "search_store_items_store_items_search_post",
         "requestBody": {
           "content": {
@@ -4792,7 +4826,7 @@
           "Store"
         ],
         "summary": "List Namespaces",
-        "description": "List namespaces in the store.\n\nReturns the namespace paths that contain items. Filter by prefix, suffix,\nor maximum depth.",
+        "description": "List namespaces in the store.\n\nReturns the namespace paths that contain items. Filter by prefix, suffix,\nor maximum depth. Without a prefix, the caller's own namespaces; with a\n`store.scopes` prefix, that scope's.",
         "operationId": "list_namespaces_store_namespaces_post",
         "requestBody": {
           "content": {
@@ -4863,6 +4897,7 @@
             "required": true,
             "schema": {
               "type": "string",
+              "format": "uuid",
               "title": "Thread Id"
             }
           }
@@ -4938,6 +4973,7 @@
             "required": true,
             "schema": {
               "type": "string",
+              "format": "uuid",
               "title": "Thread Id"
             }
           }
@@ -5325,8 +5361,8 @@
         "description": "Send one JSON-RPC 2.0 message to the MCP server; the answer is JSON.\n\nTools are the assistants the caller can see. A call whose run pauses for\nhuman input answers ``input_required`` to a 2026-07-28 client that declares\nelicitation, which calls again with the answers and the ``requestState``;\nother clients get the pause reported. ``GET`` and ``DELETE`` answer 405: a\nstateless server has no stream to open and no session to end.",
         "operationId": "get_mcp",
         "responses": {
-          "200": {
-            "description": "Successful Response",
+          "405": {
+            "description": "Always: a stateless server has no stream to open",
             "content": {
               "application/json": {
                 "schema": {}
@@ -5352,6 +5388,9 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "A browser origin the CORS settings do not name"
           }
         }
       },
@@ -5390,6 +5429,9 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "A browser origin the CORS settings do not name"
           }
         }
       },
@@ -5401,8 +5443,8 @@
         "description": "Send one JSON-RPC 2.0 message to the MCP server; the answer is JSON.\n\nTools are the assistants the caller can see. A call whose run pauses for\nhuman input answers ``input_required`` to a 2026-07-28 client that declares\nelicitation, which calls again with the answers and the ``requestState``;\nother clients get the pause reported. ``GET`` and ``DELETE`` answer 405: a\nstateless server has no stream to open and no session to end.",
         "operationId": "delete_mcp",
         "responses": {
-          "200": {
-            "description": "Successful Response",
+          "405": {
+            "description": "Always: a stateless server has no session to end",
             "content": {
               "application/json": {
                 "schema": {}
@@ -5428,6 +5470,9 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "A browser origin the CORS settings do not name"
           }
         }
       }
@@ -5670,16 +5715,14 @@
             "anyOf": [
               {
                 "type": "string",
-                "maxLength": 255,
-                "minLength": 1,
-                "pattern": "\\S"
+                "format": "uuid"
               },
               {
                 "type": "null"
               }
             ],
             "title": "Assistant Id",
-            "description": "Optional client-provided assistant ID. Omit or null to let the server generate a UUID. When set, 1-255 characters and not blank (must fit PostgreSQL btree keys uncompressed)."
+            "description": "A UUID of the client's; omitted or null, the server generates one."
           },
           "name": {
             "anyOf": [
@@ -6063,7 +6106,8 @@
           "assistant_id": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "format": "uuid"
               },
               {
                 "type": "null"
@@ -6074,7 +6118,8 @@
           "thread_id": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "format": "uuid"
               },
               {
                 "type": "null"
@@ -6101,6 +6146,36 @@
       },
       "CronCreate": {
         "properties": {
+          "durability": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "sync",
+                  "async",
+                  "exit"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Durability",
+            "description": "When checkpoints are persisted: 'sync' before each next step starts, 'async' in the background while the next step runs (LangGraph default), 'exit' only once, when the run ends. Overrides the server default (checkpointer.durability)."
+          },
+          "checkpoint_during": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checkpoint During",
+            "description": "Deprecated: false is durability 'exit', true is 'async'; durability wins when both are set.",
+            "deprecated": true
+          },
           "metadata": {
             "anyOf": [
               {
@@ -6111,7 +6186,8 @@
                 "type": "null"
               }
             ],
-            "title": "Metadata"
+            "title": "Metadata",
+            "description": "Metadata of the cron, which crons are searched by, assigned to each run it starts."
           },
           "config": {
             "anyOf": [
@@ -6284,26 +6360,10 @@
             ],
             "title": "Timezone"
           },
-          "durability": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "sync",
-                  "async",
-                  "exit"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Durability"
-          },
           "assistant_id": {
             "type": "string",
-            "maxLength": 255,
-            "title": "Assistant Id"
+            "title": "Assistant Id",
+            "description": "The assistant's UUID, or a graph id for its system assistant."
           },
           "schedule": {
             "type": "string",
@@ -6516,7 +6576,8 @@
           "assistant_id": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "format": "uuid"
               },
               {
                 "type": "null"
@@ -6527,7 +6588,8 @@
           "thread_id": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "format": "uuid"
               },
               {
                 "type": "null"
@@ -6580,6 +6642,36 @@
       },
       "CronUpdate": {
         "properties": {
+          "durability": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "sync",
+                  "async",
+                  "exit"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Durability",
+            "description": "When checkpoints are persisted: 'sync' before each next step starts, 'async' in the background while the next step runs (LangGraph default), 'exit' only once, when the run ends. Overrides the server default (checkpointer.durability)."
+          },
+          "checkpoint_during": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checkpoint During",
+            "description": "Deprecated: false is durability 'exit', true is 'async'; durability wins when both are set.",
+            "deprecated": true
+          },
           "metadata": {
             "anyOf": [
               {
@@ -6590,7 +6682,8 @@
                 "type": "null"
               }
             ],
-            "title": "Metadata"
+            "title": "Metadata",
+            "description": "Metadata of the cron, which crons are searched by, assigned to each run it starts."
           },
           "config": {
             "anyOf": [
@@ -6762,22 +6855,6 @@
               }
             ],
             "title": "Timezone"
-          },
-          "durability": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "sync",
-                  "async",
-                  "exit"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Durability"
           },
           "schedule": {
             "anyOf": [
@@ -7079,6 +7156,12 @@
             "title": "Cancel Reason",
             "description": "Why the run was cancelled, if it was."
           },
+          "refused_resume": {
+            "type": "boolean",
+            "title": "Refused Resume",
+            "description": "Whether strict resume refused the run's answer before anything ran.",
+            "default": false
+          },
           "priority": {
             "type": "integer",
             "title": "Priority",
@@ -7111,6 +7194,36 @@
       },
       "RunCreate": {
         "properties": {
+          "durability": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "sync",
+                  "async",
+                  "exit"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Durability",
+            "description": "When checkpoints are persisted: 'sync' before each next step starts, 'async' in the background while the next step runs (LangGraph default), 'exit' only once, when the run ends. Overrides the server default (checkpointer.durability)."
+          },
+          "checkpoint_during": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checkpoint During",
+            "description": "Deprecated: false is durability 'exit', true is 'async'; durability wins when both are set.",
+            "deprecated": true
+          },
           "assistant_id": {
             "type": "string",
             "title": "Assistant Id",
@@ -7171,23 +7284,6 @@
             ],
             "title": "Checkpoint Id",
             "description": "Checkpoint to run from. Short form of checkpoint={'checkpoint_id': ...}; 'checkpoint' wins if both set."
-          },
-          "durability": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "sync",
-                  "async",
-                  "exit"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Durability",
-            "description": "When checkpoints are persisted: 'sync' before each next step starts, 'async' in the background while the next step runs (LangGraph default), 'exit' only once, when the run ends. Overrides the server default (checkpointer.durability)."
           },
           "stream_mode": {
             "anyOf": [
@@ -7444,7 +7540,8 @@
           "thread_id": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "format": "uuid"
               },
               {
                 "type": "null"
@@ -7457,7 +7554,8 @@
             "anyOf": [
               {
                 "items": {
-                  "type": "string"
+                  "type": "string",
+                  "format": "uuid"
                 },
                 "type": "array"
               },
@@ -7776,14 +7874,21 @@
       "StoreSearchRequest": {
         "properties": {
           "namespace_prefix": {
-            "items": {
-              "type": "string",
-              "minLength": 1,
-              "pattern": "^[^.]+$"
-            },
-            "type": "array",
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^[^.]+$"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Namespace Prefix",
-            "description": "Namespace prefix to search"
+            "description": "Namespace prefix to search; none searches all of the caller's namespaces."
           },
           "filter": {
             "anyOf": [
@@ -7839,9 +7944,6 @@
           }
         },
         "type": "object",
-        "required": [
-          "namespace_prefix"
-        ],
         "title": "StoreSearchRequest",
         "description": "Request model for searching store items"
       },
@@ -7919,10 +8021,8 @@
             "description": "The thread config: its last run's assistant config and run config, with only the assistant's configurable. The thread's graph is built with it to read and update the thread's state."
           },
           "values": {
-            "additionalProperties": true,
-            "type": "object",
             "title": "Values",
-            "description": "The current state of the thread."
+            "description": "The current state of the thread: an object for a graph of channels, any JSON for an entrypoint."
           },
           "interrupts": {
             "additionalProperties": {
@@ -8104,6 +8204,24 @@
             "title": "Metadata",
             "description": "Metadata filters"
           },
+          "metadata_any": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "minProperties": 1
+                },
+                "type": "array",
+                "minItems": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Metadata Any",
+            "description": "Only threads whose metadata contains at least one of these objects. Uses the same matching as `metadata` and is ANDed with every other filter."
+          },
           "exclude_metadata": {
             "anyOf": [
               {
@@ -8231,16 +8349,14 @@
             "anyOf": [
               {
                 "type": "string",
-                "maxLength": 255,
-                "minLength": 1,
-                "pattern": "\\S"
+                "format": "uuid"
               },
               {
                 "type": "null"
               }
             ],
             "title": "Thread Id",
-            "description": "Optional client-provided thread ID for idempotent creation. Omit or null to let the server generate a UUID. When set, 1\u2013255 characters and not blank (must fit PostgreSQL btree keys uncompressed)."
+            "description": "A UUID of the client's for idempotent creation; omitted or null, the server generates one."
           },
           "if_exists": {
             "type": "string",
@@ -8286,6 +8402,36 @@
       },
       "ThreadCronCreate": {
         "properties": {
+          "durability": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "sync",
+                  "async",
+                  "exit"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Durability",
+            "description": "When checkpoints are persisted: 'sync' before each next step starts, 'async' in the background while the next step runs (LangGraph default), 'exit' only once, when the run ends. Overrides the server default (checkpointer.durability)."
+          },
+          "checkpoint_during": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checkpoint During",
+            "description": "Deprecated: false is durability 'exit', true is 'async'; durability wins when both are set.",
+            "deprecated": true
+          },
           "metadata": {
             "anyOf": [
               {
@@ -8296,7 +8442,8 @@
                 "type": "null"
               }
             ],
-            "title": "Metadata"
+            "title": "Metadata",
+            "description": "Metadata of the cron, which crons are searched by, assigned to each run it starts."
           },
           "config": {
             "anyOf": [
@@ -8469,26 +8616,10 @@
             ],
             "title": "Timezone"
           },
-          "durability": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "sync",
-                  "async",
-                  "exit"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Durability"
-          },
           "assistant_id": {
             "type": "string",
-            "maxLength": 255,
-            "title": "Assistant Id"
+            "title": "Assistant Id",
+            "description": "The assistant's UUID, or a graph id for its system assistant."
           },
           "schedule": {
             "type": "string",
@@ -8600,7 +8731,8 @@
         "properties": {
           "thread_ids": {
             "items": {
-              "type": "string"
+              "type": "string",
+              "format": "uuid"
             },
             "type": "array",
             "title": "Thread Ids",
@@ -8704,6 +8836,24 @@
             ],
             "title": "Metadata",
             "description": "Metadata filters"
+          },
+          "metadata_any": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "minProperties": 1
+                },
+                "type": "array",
+                "minItems": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Metadata Any",
+            "description": "Only threads whose metadata contains at least one of these objects. Uses the same matching as `metadata` and is ANDed with every other filter."
           },
           "exclude_metadata": {
             "anyOf": [
@@ -8825,7 +8975,8 @@
             "anyOf": [
               {
                 "items": {
-                  "type": "string"
+                  "type": "string",
+                  "format": "uuid"
                 },
                 "type": "array"
               },
@@ -8860,10 +9011,8 @@
       "ThreadState": {
         "properties": {
           "values": {
-            "additionalProperties": true,
-            "type": "object",
             "title": "Values",
-            "description": "Channel values (messages, etc.)"
+            "description": "The state's values: an object for a graph of channels, any JSON for an entrypoint."
           },
           "next": {
             "items": {
@@ -8943,10 +9092,7 @@
                 "type": "object"
               },
               {
-                "items": {
-                  "additionalProperties": true,
-                  "type": "object"
-                },
+                "items": {},
                 "type": "array"
               },
               {
@@ -8972,7 +9118,8 @@
           "checkpoint_id": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "format": "uuid"
               },
               {
                 "type": "null"

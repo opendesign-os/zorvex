@@ -47,7 +47,7 @@ def _task(task: Any, thread_id: str) -> dict[str, Any]:
 
 def snapshot_to_thread_state(snapshot: StateSnapshot, thread_id: str) -> ThreadState:
     return ThreadState(
-        values=snapshot.values if isinstance(snapshot.values, dict) else {},
+        values=snapshot.values,
         next=list(snapshot.next),
         tasks=[_task(task, thread_id) for task in snapshot.tasks],
         interrupts=to_jsonable(snapshot.interrupts),
@@ -63,7 +63,7 @@ def empty_state(thread_id: str) -> ThreadState:
     return ThreadState(values={}, checkpoint=checkpoint(None, thread_id))
 
 
-async def read_thread_values(thread: ThreadORM, user: User) -> tuple[dict[str, Any], dict[str, Any]]:
+async def read_thread_values(thread: ThreadORM, user: User) -> tuple[Any, dict[str, Any]]:
     """The thread's current values and pending interrupts (by task id), or empties when no graph is bound.
 
     A thread whose graph zorvex.json no longer declares has no readable state,
@@ -87,11 +87,11 @@ async def read_thread_values(thread: ThreadORM, user: User) -> tuple[dict[str, A
     return snapshot_values(snapshot)
 
 
-def snapshot_values(snapshot: StateSnapshot) -> tuple[dict[str, Any], dict[str, Any]]:
-    """A snapshot's values and its pending interrupts by task id, as JSON, as a thread shows them."""
-    values = snapshot.values if isinstance(snapshot.values, dict) else {}
+def snapshot_values(snapshot: StateSnapshot) -> tuple[Any, dict[str, Any]]:
+    """A snapshot's values (any JSON: an entrypoint's return value need be no object) and its pending
+    interrupts by task id, as JSON, as a thread shows them."""
     interrupts = {task.id: to_jsonable(task.interrupts) for task in snapshot.tasks if task.interrupts}
-    return to_jsonable(values), interrupts
+    return to_jsonable(snapshot.values), interrupts
 
 
 async def record_state(thread_id: str, user: User, state: StateSnapshot) -> None:

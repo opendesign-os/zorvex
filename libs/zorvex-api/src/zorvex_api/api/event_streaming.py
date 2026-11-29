@@ -26,6 +26,7 @@ from zorvex_api.core.orm import Assistant as AssistantORM
 from zorvex_api.core.orm import Run as RunORM
 from zorvex_api.core.orm import SessionDep, get_session_maker
 from zorvex_api.models import User
+from zorvex_api.models.entity_ids import EntityId
 from zorvex_api.models.event_streaming import EventStreamRequest, ThreadCommand
 from zorvex_api.services.event_streaming import ws
 from zorvex_api.services.event_streaming.commands import INVALID_COMMAND, handle_command
@@ -83,7 +84,7 @@ _V2_ERROR_RESPONSES: dict[int | str, dict[str, str]] = {
     },
 )
 async def stream_thread_events(
-    thread_id: str,
+    thread_id: EntityId,
     body: EventStreamRequest,
     session: SessionDep,
     authorize: Authorization = Authorize("threads", "read"),
@@ -129,7 +130,7 @@ async def stream_thread_events(
     },
 )
 async def post_thread_command(
-    thread_id: str,
+    thread_id: EntityId,
     request: Request,
     session: SessionDep,
     authorize: Authorization = Authorize("threads", "read"),
@@ -159,7 +160,7 @@ async def post_thread_command(
 async def thread_events_socket(websocket: WebSocket, thread_id: str) -> None:
     """The thread's events and commands over a WebSocket: subscription.subscribe/reconnect/unsubscribe and the
     commands POST /commands takes."""
-    await ws.serve(websocket, thread_id, lambda user: _thread_run_lister(thread_id, user))
+    await ws.serve(websocket, thread_id, _thread_run_lister)
 
 
 async def _frame_events(session_stream: ThreadEventSession) -> AsyncGenerator[ServerSentEvent]:

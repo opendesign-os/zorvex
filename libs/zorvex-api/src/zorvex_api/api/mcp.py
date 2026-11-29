@@ -80,10 +80,29 @@ class _TransportResponse(Response):
         await mcp_transport.handle(scope, replay, send)
 
 
+_ORIGIN_REFUSED: dict[int | str, dict[str, Any]] = {
+    403: {"description": "A browser origin the CORS settings do not name"}
+}
+
+
 # One operation per method, under the Agent Server's operation ids.
-@router.post("/mcp", response_model=None, operation_id="post_mcp")
-@router.get("/mcp", response_model=None, operation_id="get_mcp")
-@router.delete("/mcp", response_model=None, operation_id="delete_mcp")
+@router.post("/mcp", response_model=None, operation_id="post_mcp", responses=_ORIGIN_REFUSED)
+@router.get(
+    "/mcp",
+    response_model=None,
+    operation_id="get_mcp",
+    status_code=405,
+    response_description="Always: a stateless server has no stream to open",
+    responses=_ORIGIN_REFUSED,
+)
+@router.delete(
+    "/mcp",
+    response_model=None,
+    operation_id="delete_mcp",
+    status_code=405,
+    response_description="Always: a stateless server has no session to end",
+    responses=_ORIGIN_REFUSED,
+)
 @router.api_route("/mcp/", methods=["GET", "POST", "DELETE"], response_model=None, include_in_schema=False)
 async def mcp_endpoint(request: Request) -> Response:
     """Send one JSON-RPC 2.0 message to the MCP server; the answer is JSON.

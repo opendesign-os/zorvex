@@ -12,7 +12,7 @@ from fastapi.responses import JSONResponse
 from langchain_core.runnables import RunnableConfig
 from langgraph.pregel import Pregel
 from langgraph.types import StateSnapshot
-from sqlalchemy import ColumnElement
+from sqlalchemy import ColumnElement, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sse_starlette import EventSourceResponse
 
@@ -39,6 +39,7 @@ from zorvex_api.models import (
     ThreadUpdate,
     User,
 )
+from zorvex_api.models.entity_ids import EntityId
 from zorvex_api.models.errors import BAD_REQUEST, CONFLICT, NOT_FOUND, SSE_RESPONSE, AgentProtocolError
 from zorvex_api.models.threads import ThreadCountRequest, ThreadStorage, ThreadTTLInfo
 from zorvex_api.services import thread_stream
@@ -62,6 +63,8 @@ def _search_conditions(
         conditions.append(ThreadORM.status == request.status)
     if request.metadata:
         conditions.append(ThreadORM.metadata_dict.op("@>")(request.metadata))
+    if request.metadata_any:
+        conditions.append(or_(*(ThreadORM.metadata_dict.op("@>")(metadata) for metadata in request.metadata_any)))
     if request.values:
         if encryption.cipher():
             raise HTTPException(422, "Thread values are encrypted at rest: they cannot be searched")
@@ -123,7 +126,7 @@ async def create_thread(
 
 @router.get("/threads/{thread_id}", response_model=Thread, responses={**NOT_FOUND})
 async def get_thread(
-    thread_id: str,
+    thread_id: EntityId,
     session: SessionDep,
     include: str | None = Query(
         None, description="Comma-separated list of additional fields to include. Supported values: ttl"
@@ -144,7 +147,7 @@ async def get_thread(
 
 @router.patch("/threads/{thread_id}", response_model=Thread, responses={**NOT_FOUND})
 async def update_thread(
-    thread_id: str,
+    thread_id: EntityId,
     request: ThreadUpdate,
     session: SessionDep,
     prefer: str | None = Header(None, description="return=minimal answers 204 without the thread."),
@@ -176,7 +179,7 @@ async def _thread_graph(
 
 @router.get("/threads/{thread_id}/stream", responses={**SSE_RESPONSE, **NOT_FOUND})
 async def stream_thread(
-    thread_id: str,
+    thread_id: EntityId,
     session: SessionDep,
     request: Request,
     last_event_id: str | None = Header(None, alias="Last-Event-ID"),
@@ -215,7 +218,7 @@ _SELECT_DOC = "Fields of the state to return; `values.<key>` returns only that k
 
 @router.get("/threads/{thread_id}/state", response_model=ThreadState, responses={**NOT_FOUND})
 async def get_thread_state(
-    thread_id: str,
+    thread_id: EntityId,
     subgraphs: bool = Query(False, description="Include states from subgraphs"),
     select: list[str] | None = Query(None, description=_SELECT_DOC),
     authorize: Authorization = Authorize("threads", "read"),
@@ -233,7 +236,7 @@ async def get_thread_state(
     "/threads/{thread_id}/state", response_model=ThreadStateUpdateResponse, responses={**NOT_FOUND, **BAD_REQUEST}
 )
 async def update_thread_state(
-    thread_id: str,
+    thread_id: EntityId,
     request: ThreadStateUpdate,
     authorize: Authorization = Authorize("threads", "update"),
 ) -> ThreadStateUpdateResponse:
@@ -261,8 +264,8 @@ async def update_thread_state(
 
 @router.get("/threads/{thread_id}/state/{checkpoint_id}", response_model=ThreadState, responses={**NOT_FOUND})
 async def get_thread_state_at_checkpoint(
-    thread_id: str,
-    checkpoint_id: str,
+    thread_id: EntityId,
+    checkpoint_id: EntityId,
     subgraphs: bool = Query(False, description="Include states from subgraphs"),
     select: list[str] | None = Query(None, description=_SELECT_DOC),
     authorize: Authorization = Authorize("threads", "read"),
@@ -288,7 +291,7 @@ async def _state(authorize: Authorization, thread_id: str, at: dict[str, Any] | 
 
 @router.post("/threads/{thread_id}/state/checkpoint", response_model=ThreadState, responses={**NOT_FOUND})
 async def get_thread_state_at_checkpoint_post(
-    thread_id: str,
+    thread_id: EntityId,
     request: ThreadCheckpointPostRequest,
     authorize: Authorization = Authorize("threads", "read"),
 ) -> ThreadState | JSONResponse:
@@ -324,7 +327,7 @@ def _selected(states: list[ThreadState], select: list[str]) -> list[dict[str, An
 
 @router.get("/threads/{thread_id}/history", response_model=list[ThreadState], responses={**NOT_FOUND})
 async def get_thread_history(
-    thread_id: str,
+    thread_id: EntityId,
     limit: int = Query(10, ge=1, le=1000, description="Number of states to return."),
     before: str | None = Query(None, description="Return states before this checkpoint id."),
     select: list[str] | None = Query(None, description="Fields of each state to return, as on POST."),
@@ -336,7 +339,7 @@ async def get_thread_history(
 
 @router.post("/threads/{thread_id}/history", response_model=list[ThreadState], responses={**NOT_FOUND})
 async def get_thread_history_post(
-    thread_id: str,
+    thread_id: EntityId,
     request: ThreadHistoryRequest,
     authorize: Authorization = Authorize("threads", "read"),
 ) -> list[ThreadState] | JSONResponse:
@@ -390,7 +393,7 @@ async def _history(
 
 @router.get("/threads/{thread_id}/storage", response_model=ThreadStorage, responses={**NOT_FOUND})
 async def get_thread_storage(
-    thread_id: str,
+    thread_id: EntityId,
     session: SessionDep,
     authorize: Authorization = Authorize("threads", "read"),
 ) -> ThreadStorage:
@@ -415,7 +418,7 @@ async def get_thread_storage(
     },
 )
 async def delete_thread(
-    thread_id: str,
+    thread_id: EntityId,
     session: SessionDep,
     authorize: Authorization = Authorize("threads", "delete"),
 ) -> Response:
@@ -465,7 +468,7 @@ async def count_threads(
 
 @router.post("/threads/{thread_id}/copy", response_model=Thread, responses={**NOT_FOUND})
 async def copy_thread(
-    thread_id: str,
+    thread_id: EntityId,
     session: SessionDep,
     authorize: Authorization = Authorize("threads", "create"),
 ) -> Thread:

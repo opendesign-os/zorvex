@@ -20,7 +20,7 @@ psycopg 的异步模式需要 selector 事件循环。
 ## 提供的接口
 
 - `/assistants`、`/threads`、`/runs`、`/runs/crons` 和 `/store`：Agent Server API，行为与 `langgraph-api` 0.19
-  一致，支持 SSE 流式输出与续流。
+  一致，支持 SSE 流式输出与续流；store 按用户隔离，见根目录 README 的“API 兼容性”。
 - `/threads/{thread_id}/stream/events` 和 `/threads/{thread_id}/commands`：Agent Protocol v2 事件流，基于 SSE 与
   WebSocket。
 - `/mcp`：把部署内的 assistant 作为 MCP 服务器。

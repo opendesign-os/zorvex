@@ -201,6 +201,8 @@ class Run(Base):
     # delete the run and its checkpoints; and why the run was cancelled.
     cancel_action: Mapped[str | None] = mapped_column(Text, nullable=True)
     cancel_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Strict resume refused the run's answer before anything ran.
+    refused_resume: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), nullable=False)
 
     __table_args__ = (
         # A thread's runs in order: every per-thread read, and the thread cascade.
@@ -223,6 +225,8 @@ class Cron(Base):
         Text, ForeignKey("thread.thread_id", ondelete="CASCADE"), nullable=True
     )
     user_id: Mapped[str] = mapped_column(Text, nullable=False)
+    # The user its runs act as, attributes and all: whoever last saved it (a dumped models.User).
+    principal: Mapped[dict] = mapped_column(Sealed, nullable=False)
     schedule: Mapped[str] = mapped_column(Text, nullable=False)
     # IANA zone the schedule is evaluated in; NULL means UTC.
     timezone: Mapped[str | None] = mapped_column(Text, nullable=True)

@@ -12,6 +12,7 @@ from pydantic import (
     model_validator,
 )
 
+from zorvex_api.models.entity_ids import EntityId
 from zorvex_api.models.enums import (
     BulkCancelRunsStatus,
     DisconnectMode,
@@ -33,7 +34,37 @@ class LangSmithTracer(BaseModel):
     example_id: str | None = Field(default=None, description="The dataset example the run is traced against.")
 
 
-class RunCreate(BaseModel):
+class Durable(BaseModel):
+    """When a run persists its checkpoints, and the deprecated ``checkpoint_during`` SDKs still send for it."""
+
+    durability: Durability | None = Field(
+        default=None,
+        description=(
+            "When checkpoints are persisted: 'sync' before each next step starts, 'async' in the background "
+            "while the next step runs (LangGraph default), 'exit' only once, when the run ends. "
+            "Overrides the server default (checkpointer.durability)."
+        ),
+    )
+    checkpoint_during: bool | None = Field(
+        default=None,
+        deprecated="Use durability.",
+        description="Deprecated: false is durability 'exit', true is 'async'; durability wins when both are set.",
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _checkpoint_during(cls, data: Any) -> Any:
+        """``checkpoint_during`` as the durability it stands for, as the Agent Server reads it."""
+        if (
+            isinstance(data, dict)
+            and data.get("durability") is None
+            and isinstance(data.get("checkpoint_during"), bool)
+        ):
+            return {**data, "durability": "async" if data["checkpoint_during"] else "exit"}
+        return data
+
+
+class RunCreate(Durable):
     """Request model for creating runs"""
 
     assistant_id: str = Field(description="Assistant to execute")
@@ -50,14 +81,6 @@ class RunCreate(BaseModel):
     checkpoint_id: UUID | None = Field(
         default=None,
         description="Checkpoint to run from. Short form of checkpoint={'checkpoint_id': ...}; 'checkpoint' wins if both set.",
-    )
-    durability: Durability | None = Field(
-        default=None,
-        description=(
-            "When checkpoints are persisted: 'sync' before each next step starts, 'async' in the background "
-            "while the next step runs (LangGraph default), 'exit' only once, when the run ends. "
-            "Overrides the server default (checkpointer.durability)."
-        ),
     )
     stream_mode: StreamMode | list[StreamMode] | None = Field(default=None, description="Requested stream mode(s)")
     on_disconnect: DisconnectMode = Field(
@@ -167,8 +190,8 @@ class RunsCancel(BaseModel):
         default=None,
         description="Cancel every active run of the caller in this status. 'all' means pending and running.",
     )
-    thread_id: str | None = Field(default=None, description="Thread that owns the runs listed in run_ids.")
-    run_ids: list[str] | None = Field(default=None, description="Runs to cancel; requires thread_id.")
+    thread_id: EntityId | None = Field(default=None, description="Thread that owns the runs listed in run_ids.")
+    run_ids: list[EntityId] | None = Field(default=None, description="Runs to cancel; requires thread_id.")
 
     @model_validator(mode="after")
     def validate_exactly_one_selector(self) -> Self:
@@ -210,6 +233,9 @@ class Run(BaseModel):
     )
     updated_at: datetime = Field(description="Timestamp when the run was last updated.")
     cancel_reason: str | None = Field(default=None, description="Why the run was cancelled, if it was.")
+    refused_resume: bool = Field(
+        default=False, description="Whether strict resume refused the run's answer before anything ran."
+    )
     priority: int = Field(
         default=0, description="Priority of the run, -5 to 5, lower first; 0 without a priority callback."
     )
@@ -277,6 +303,7 @@ RunSelectField = Literal[
     "created_at",
     "updated_at",
     "cancel_reason",
+    "refused_resume",
     "priority",
     "langsmith_session_name",
 ]

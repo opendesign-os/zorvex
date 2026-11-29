@@ -15,6 +15,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 from langgraph.errors import InvalidUpdateError
+from langgraph.store.base import InvalidNamespaceError
 from starlette.applications import Starlette
 from starlette.exceptions import HTTPException
 from starlette.requests import HTTPConnection
@@ -220,6 +221,11 @@ async def invalid_update_handler(_request: Request, exc: Exception) -> JSONRespo
     return _error_response(400, str(exc))
 
 
+async def invalid_namespace_handler(_request: Request, exc: Exception) -> JSONResponse:
+    """A store namespace the store refuses, such as an empty one, is the caller's error."""
+    return _error_response(422, str(exc))
+
+
 async def not_implemented_handler(_request: Request, exc: Exception) -> JSONResponse:
     """An operation the project's checkpointer or store does not implement: 501."""
     return _error_response(501, str(exc) or "Not implemented by this server's checkpointer or store")
@@ -234,6 +240,7 @@ exception_handlers: dict[type[Exception], Callable[..., Any]] = {
     HTTPException: http_exception_handler,
     RequestValidationError: validation_exception_handler,
     InvalidUpdateError: invalid_update_handler,
+    InvalidNamespaceError: invalid_namespace_handler,
     NotImplementedError: not_implemented_handler,
     Exception: general_exception_handler,
 }

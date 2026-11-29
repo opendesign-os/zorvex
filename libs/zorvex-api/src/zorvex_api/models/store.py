@@ -37,7 +37,9 @@ class StoreDeleteRequest(BaseModel):
 class StoreSearchRequest(BaseModel):
     """Request model for searching store items"""
 
-    namespace_prefix: list[NamespaceLabel] = Field(description="Namespace prefix to search")
+    namespace_prefix: list[NamespaceLabel] | None = Field(
+        default=None, description="Namespace prefix to search; none searches all of the caller's namespaces."
+    )
     filter: dict[str, Any] | None = Field(default=None, description="Key-value pairs the items' values must match.")
     query: str | None = Field(default=None, description="Natural-language query for semantic search.")
     limit: SearchLimit = 10

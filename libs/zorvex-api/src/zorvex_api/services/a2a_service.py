@@ -41,6 +41,7 @@ from zorvex_api.core.orm import Thread as ThreadORM
 from zorvex_api.core.orm import get_session_maker
 from zorvex_api.core.serializers import to_jsonable
 from zorvex_api.models import Assistant, User
+from zorvex_api.models.entity_ids import canonical
 from zorvex_api.models.enums import StreamMode
 from zorvex_api.models.runs import Run, RunCreate
 from zorvex_api.services import a2a_messages as wire
@@ -770,6 +771,11 @@ async def _target(call: Call, message: Mapping[str, Any]) -> _Target:
     context_id, task_id = message.get("contextId"), message.get("taskId")
     if context_id is not None and not isinstance(context_id, str):
         raise RpcError(INVALID_PARAMS, "contextId must be a string")
+    if context_id is not None:
+        try:
+            context_id = canonical(context_id)
+        except ValueError:
+            raise RpcError(INVALID_PARAMS, "contextId must be a UUID") from None
     if task_id is not None and not isinstance(task_id, str):
         raise RpcError(INVALID_PARAMS, "taskId must be a string")
     if task_id is None:

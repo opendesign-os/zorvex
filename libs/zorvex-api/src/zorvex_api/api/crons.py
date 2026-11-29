@@ -24,6 +24,7 @@ from zorvex_api.models.crons import (
     CronUpdate,
     ThreadCronCreate,
 )
+from zorvex_api.models.entity_ids import EntityId
 from zorvex_api.models.errors import NOT_FOUND
 from zorvex_api.services.cron_service import CronService, get_cron_service
 from zorvex_api.services.ownership import owned_thread
@@ -83,7 +84,7 @@ async def create_cron(
 
 @router.post("/threads/{thread_id}/runs/crons", response_model=CronResponse, responses={**NOT_FOUND})
 async def create_cron_for_thread(
-    thread_id: str,
+    thread_id: EntityId,
     request: ThreadCronCreate,
     session: SessionDep,
     service: CronService = Depends(get_cron_service),
@@ -96,7 +97,7 @@ async def create_cron_for_thread(
 
 @router.patch("/runs/crons/{cron_id}", response_model=CronResponse, responses={**NOT_FOUND})
 async def update_cron(
-    cron_id: str,
+    cron_id: EntityId,
     request: CronUpdate,
     service: CronService = Depends(get_cron_service),
     authorize: Authorization = Authorize("crons", "update"),
@@ -120,7 +121,7 @@ async def update_cron(
 
 @router.delete("/runs/crons/{cron_id}", status_code=204, responses={**NOT_FOUND})
 async def delete_cron(
-    cron_id: str,
+    cron_id: EntityId,
     service: CronService = Depends(get_cron_service),
     authorize: Authorization = Authorize("crons", "delete"),
 ) -> Response:
@@ -131,7 +132,7 @@ async def delete_cron(
 
 @router.get("/runs/crons/{cron_id}", response_model=CronResponse, responses={**NOT_FOUND})
 async def get_cron(
-    cron_id: str,
+    cron_id: EntityId,
     service: CronService = Depends(get_cron_service),
     authorize: Authorization = Authorize("crons", "read"),
 ) -> CronResponse:
