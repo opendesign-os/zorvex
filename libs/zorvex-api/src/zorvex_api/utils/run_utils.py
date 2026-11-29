@@ -1,4 +1,5 @@
 import copy
+import re
 from collections.abc import Sequence
 from typing import Any
 
@@ -15,7 +16,12 @@ SERVER_PINNED_CONFIG_KEYS: frozenset[str] = frozenset({"thread_id", "run_id", "g
 CONTEXT_PROVIDED = "__context_provided__"
 EVENT_STREAMING_V2 = "__event_streaming_v2"
 LANGSMITH_PROJECT = "__langsmith_project__"
+LANGSMITH_ADDRESS = "__langsmith_address__"
 LANGSMITH_EXAMPLE_ID = "__langsmith_example_id__"
+# LangGraph's strict resume switch: only the run's own strict_resume turns it on.
+STRICT_RESUME = "__pregel_strict_resume"
+# LangGraph's interrupt ids (xxh3-128 hexdigests): a resume map answers interrupts by id only when every key is one.
+INTERRUPT_ID = re.compile(r"[0-9a-f]{32}")
 # The cron that started a run, in its configurable as on the Agent Server.
 CRON_ID = "cron_id"
 # The W3C trace context of the request that created a run, as the Agent Server hands it to its worker.
@@ -27,12 +33,22 @@ SERVER_KEYS = frozenset(
         CONTEXT_PROVIDED,
         EVENT_STREAMING_V2,
         LANGSMITH_PROJECT,
+        LANGSMITH_ADDRESS,
         LANGSMITH_EXAMPLE_ID,
+        STRICT_RESUME,
         CRON_ID,
         OTEL_TRACEPARENT,
         OTEL_TRACESTATE,
     }
 )
+
+
+def answered_interrupts(command: dict[str, Any] | None) -> list[str] | None:
+    """The interrupt ids a command's resume answers one by one, sorted; None for a resume LangGraph takes whole."""
+    resume = (command or {}).get("resume")
+    if isinstance(resume, dict) and resume and all(INTERRUPT_ID.fullmatch(str(key)) for key in resume):
+        return sorted(resume)
+    return None
 
 
 def stream_modes(stream_mode: str | Sequence[str] | None) -> list[str]:

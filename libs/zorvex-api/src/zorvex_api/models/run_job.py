@@ -51,9 +51,9 @@ class RunKwargs(BaseModel):
     temporary: bool = False
     subgraphs: bool = False
     resumable: bool = False
-    checkpoint_during: bool = True
     # Resolved at creation (the run's, else the server's); None keeps LangGraph's default.
     durability: Durability | None = None
+    strict_resume: bool = False
 
 
 class RunJob(BaseModel):

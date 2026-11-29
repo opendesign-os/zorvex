@@ -1,0 +1,12 @@
+Zorvex {{ .Chart.AppVersion }} is deployed as {{ include "zorvex.fullname" . }}:
+
+  API:     {{ include "zorvex.fullname" . }}-api (Service port {{ .Values.service.port }}), WORKER_COUNT=0
+  Workers: {{ include "zorvex.fullname" . }}-worker, {{ include "zorvex.workerSlots" . }} concurrent runs per pod
+
+Reach the API:
+
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "zorvex.fullname" . }}-api {{ .Values.service.port }}
+  curl http://127.0.0.1:{{ .Values.service.port }}/ok?check_db=1
+
+Without auth.path in the project's zorvex.json every request is one anonymous user:
+set it up before the API is reachable by others.

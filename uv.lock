@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.12"
 resolution-markers = [
     "python_full_version >= '3.14'",
@@ -2948,6 +2948,7 @@ dependencies = [
     { name = "asgi-correlation-id" },
     { name = "colorama", marker = "sys_platform == 'win32'" },
     { name = "croniter" },
+    { name = "cryptography" },
     { name = "fastapi" },
     { name = "greenlet" },
     { name = "httpx" },
@@ -2983,6 +2984,7 @@ requires-dist = [
     { name = "asgi-correlation-id", specifier = ">=5.0.1" },
     { name = "colorama", marker = "sys_platform == 'win32'", specifier = ">=0.4.6" },
     { name = "croniter", specifier = ">=7.0.0" },
+    { name = "cryptography", specifier = ">=46.0.0" },
     { name = "fastapi", specifier = ">=0.165.0" },
     { name = "greenlet", specifier = ">=3.5.6" },
     { name = "httpx", specifier = ">=0.28.1" },

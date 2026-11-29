@@ -1617,6 +1617,27 @@
               "title": "Subgraphs"
             },
             "description": "Include states from subgraphs"
+          },
+          {
+            "name": "select",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Fields of the state to return; `values.<key>` returns only that key of the values.",
+              "title": "Select"
+            },
+            "description": "Fields of the state to return; `values.<key>` returns only that key of the values."
           }
         ],
         "responses": {
@@ -1802,6 +1823,27 @@
               "title": "Subgraphs"
             },
             "description": "Include states from subgraphs"
+          },
+          {
+            "name": "select",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Fields of the state to return; `values.<key>` returns only that key of the values.",
+              "title": "Select"
+            },
+            "description": "Fields of the state to return; `values.<key>` returns only that key of the values."
           }
         ],
         "responses": {
@@ -2755,7 +2797,7 @@
           "Thread Runs"
         ],
         "summary": "Create And Stream Run",
-        "description": "Create a new run and stream its execution via SSE.\n\nReturns a `text/event-stream` response with Server-Sent Events. Each\nevent has a `type` field (e.g. `values`, `updates`, `messages`,\n`metadata`, `end`) and a JSON `data` payload.\n\nThe run goes on when the client disconnects, unless `on_disconnect` is\n`\"cancel\"`. Use `stream_mode` to control which event types are emitted.\n\nA periodic SSE keepalive comment is sent every\n``KEEPALIVE_INTERVAL_SECS`` so idle proxies don't drop long-running\nsilent nodes (e.g. agents holding an upstream WebSocket).",
+        "description": "Create a new run and stream its execution via SSE.\n\nReturns a `text/event-stream` response with Server-Sent Events. Each\nevent has a `type` field (e.g. `values`, `updates`, `messages`,\n`metadata`, `end`) and a JSON `data` payload.\n\nThe run goes on when the client disconnects, unless `on_disconnect` is\n`\"cancel\"`. Use `stream_mode` to control which event types are emitted.\n\nA periodic SSE keepalive comment is sent every\n``HEARTBEAT_SECONDS`` so idle proxies don't drop long-running\nsilent nodes (e.g. agents holding an upstream WebSocket).",
         "operationId": "create_and_stream_run_threads__thread_id__runs_stream_post",
         "parameters": [
           {
@@ -2766,6 +2808,27 @@
               "type": "string",
               "title": "Thread Id"
             }
+          },
+          {
+            "name": "namespace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A conversation to stream: a `|`-joined namespace, empty for the main agent (the root graph) or a subagent's, such as `tools:<task_id>`. The stream keeps that conversation's events without those of the subagents it starts (subgraphs that the `tools` node runs), but with the `lifecycle` events of every subagent below it. Repeat it to stream several conversations; events about the whole run always pass. Without it, every event.",
+              "title": "Namespace"
+            },
+            "description": "A conversation to stream: a `|`-joined namespace, empty for the main agent (the root graph) or a subagent's, such as `tools:<task_id>`. The stream keeps that conversation's events without those of the subagents it starts (subgraphs that the `tools` node runs), but with the `lifecycle` events of every subagent below it. Repeat it to stream several conversations; events about the whole run always pass. Without it, every event."
           }
         ],
         "requestBody": {
@@ -3189,7 +3252,7 @@
           "Thread Runs"
         ],
         "summary": "Stream Run",
-        "description": "Stream an existing run's execution via SSE.\n\nAttach to a run that was created without streaming (e.g. via the create\nendpoint) to receive its events in real time. If the run has already\nfinished, a single `end` event is emitted. Use the `Last-Event-ID`\nheader to resume from a specific event after a disconnect.\n\nA periodic SSE keepalive comment is sent every\n``KEEPALIVE_INTERVAL_SECS`` so idle proxies don't drop attached streams.",
+        "description": "Stream an existing run's execution via SSE.\n\nAttach to a run that was created without streaming (e.g. via the create\nendpoint) to receive its events in real time. If the run has already\nfinished, a single `end` event is emitted. Use the `Last-Event-ID`\nheader to resume from a specific event after a disconnect, or\n`checkpoint_id` to resume from a checkpoint of the run.\n\nA periodic SSE keepalive comment is sent every\n``HEARTBEAT_SECONDS`` so idle proxies don't drop attached streams.",
         "operationId": "stream_run_threads__thread_id__runs__run_id__stream_get",
         "parameters": [
           {
@@ -3242,6 +3305,46 @@
               "title": "Cancel On Disconnect"
             },
             "description": "Cancel the run when this client disconnects."
+          },
+          {
+            "name": "namespace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A conversation to stream: a `|`-joined namespace, empty for the main agent (the root graph) or a subagent's, such as `tools:<task_id>`. The stream keeps that conversation's events without those of the subagents it starts (subgraphs that the `tools` node runs), but with the `lifecycle` events of every subagent below it. Repeat it to stream several conversations; events about the whole run always pass. Without it, every event.",
+              "title": "Namespace"
+            },
+            "description": "A conversation to stream: a `|`-joined namespace, empty for the main agent (the root graph) or a subagent's, such as `tools:<task_id>`. The stream keeps that conversation's events without those of the subagents it starts (subgraphs that the `tools` node runs), but with the `lifecycle` events of every subagent below it. Repeat it to stream several conversations; events about the whole run always pass. Without it, every event."
+          },
+          {
+            "name": "checkpoint_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Resume after this checkpoint of the run, such as the one the thread's state was just loaded at: events up to it are skipped. Used when `Last-Event-ID` is absent, `-` or `-1`; a real `Last-Event-ID` takes precedence. A checkpoint the run did not mark replays the whole run.",
+              "title": "Checkpoint Id"
+            },
+            "description": "Resume after this checkpoint of the run, such as the one the thread's state was just loaded at: events up to it are skipped. Used when `Last-Event-ID` is absent, `-` or `-1`; a real `Last-Event-ID` takes precedence. A checkpoint the run did not mark replays the whole run."
           },
           {
             "name": "Last-Event-ID",
@@ -3371,6 +3474,25 @@
               "title": "Action"
             },
             "description": "How to cancel: 'interrupt' stops the run, which ends interrupted; 'rollback' stops it and deletes it with the checkpoints it wrote, leaving the thread as the runs before it left it."
+          },
+          {
+            "name": "reason",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "taken",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`taken` marks the run's input absorbed for steering: its `cancel_reason` starts with `taken:`. Only with `action=interrupt`; the cancel is otherwise the same.",
+              "title": "Reason"
+            },
+            "description": "`taken` marks the run's input absorbed for steering: its `cancel_reason` starts with `taken:`. Only with `action=interrupt`; the cancel is otherwise the same."
           }
         ],
         "responses": {
@@ -3599,15 +3721,38 @@
         "summary": "Stateless Stream Run",
         "description": "Create a stateless run and stream its execution.\n\nStreams as `POST /threads/{thread_id}/runs/stream` does. The run's thread\nis deleted once the run has finished, unless `on_completion` is `\"keep\"`.",
         "operationId": "stateless_stream_run_runs_stream_post",
+        "parameters": [
+          {
+            "name": "namespace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A conversation to stream: a `|`-joined namespace, empty for the main agent (the root graph) or a subagent's, such as `tools:<task_id>`. The stream keeps that conversation's events without those of the subagents it starts (subgraphs that the `tools` node runs), but with the `lifecycle` events of every subagent below it. Repeat it to stream several conversations; events about the whole run always pass. Without it, every event.",
+              "title": "Namespace"
+            },
+            "description": "A conversation to stream: a `|`-joined namespace, empty for the main agent (the root graph) or a subagent's, such as `tools:<task_id>`. The stream keeps that conversation's events without those of the subagents it starts (subgraphs that the `tools` node runs), but with the `lifecycle` events of every subagent below it. Repeat it to stream several conversations; events about the whole run always pass. Without it, every event."
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/RunCreate"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "200": {
@@ -6818,6 +6963,21 @@
             "title": "Project Name",
             "description": "The LangSmith project to trace the run to."
           },
+          "address": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address",
+            "description": "The LangSmith agent to trace the run to instead of a project: {id, environment}."
+          },
           "example_id": {
             "anyOf": [
               {
@@ -7159,6 +7319,12 @@
             "title": "Command",
             "description": "Command for resuming interrupted runs with state updates or navigation"
           },
+          "strict_resume": {
+            "type": "boolean",
+            "title": "Strict Resume",
+            "description": "Refuse a `command.resume` that names an interrupt that isn't pending, before the graph runs: the run ends with `UnknownInterruptError` and the thread keeps its state.",
+            "default": false
+          },
           "interrupt_before": {
             "anyOf": [
               {
@@ -7224,19 +7390,6 @@
             "title": "Feedback Keys",
             "description": "LangSmith feedback keys: the run's stream ends with a feedback event of presigned URLs, one per key, and its wait or join result carries them under __feedback__. Needs LangSmith."
           },
-          "checkpoint_during": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Checkpoint During",
-            "description": "Deprecated, use durability: true is 'async', false is 'exit'; durability wins when both are set.",
-            "deprecated": true
-          },
           "langsmith_tracer": {
             "anyOf": [
               {
@@ -7246,7 +7399,7 @@
                 "type": "null"
               }
             ],
-            "description": "Also trace the run to this LangSmith project, when LangSmith tracing is on."
+            "description": "Also trace the run to this LangSmith project or agent, when LangSmith tracing is on."
           },
           "metadata": {
             "anyOf": [
@@ -7912,6 +8065,21 @@
             "title": "Subgraphs",
             "description": "Include subgraph states",
             "default": false
+          },
+          "select": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Select",
+            "description": "Fields of the state to return; `values.<key>` returns only that key of the values."
           }
         },
         "type": "object",

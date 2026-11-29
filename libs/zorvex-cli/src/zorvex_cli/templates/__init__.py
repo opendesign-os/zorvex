@@ -154,8 +154,8 @@ ENV PYTHONUNBUFFERED=1 \\
 
 WORKDIR /app
 
-# Create non-root user for runtime
-RUN addgroup --system app && adduser --system --ingroup app app
+# A numeric non-root user, which Kubernetes' runAsNonRoot can verify
+RUN groupadd --system --gid 10001 app && useradd --system --uid 10001 --gid app --no-create-home --shell /usr/sbin/nologin app
 
 # -----------------------------
 # Builder stage: the dependencies, as uv.lock pins them when there is one
@@ -192,7 +192,7 @@ ENV PATH="/app/.venv/bin:$PATH"
 
 EXPOSE 2026
 
-USER app
+USER 10001:10001
 
 CMD ["zorvex", "serve"]
 """

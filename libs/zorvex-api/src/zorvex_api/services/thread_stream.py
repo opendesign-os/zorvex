@@ -4,7 +4,8 @@
 
 - ``run_modes``: every event of each run (in the modes it was created with),
   and as it ends, a ``metadata`` event ``{"status": "run_done", "run_id": ...}``;
-- ``lifecycle``: only each run's start (its first ``metadata`` event) and its ``run_done``;
+- ``lifecycle``: only each run's start (its first ``metadata`` event), the
+  ``interrupts`` it answers, and its ``run_done``;
 - ``state_update``: the thread's state updates.
 
 The stream stays open, taking up each run as it comes. Without a
@@ -52,10 +53,14 @@ def parse_modes(values: list[str]) -> list[str]:
 
 
 def kept(event: str, data: Any, modes: frozenset[str]) -> bool:
-    """Whether the stream's modes carry an event."""
+    """Whether the stream's modes carry an event; a checkpoint marker never goes out."""
+    if event == "control":
+        return False
     if event == "state_update":
         return "state_update" in modes
     if "run_modes" in modes:
+        return True
+    if "lifecycle" in modes and event == "interrupts":
         return True
     if "lifecycle" in modes and event == "metadata" and isinstance(data, dict):
         return data.get("status") == "run_done" or ("attempt" in data and "run_id" in data)

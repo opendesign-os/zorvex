@@ -250,6 +250,9 @@ class ThreadCheckpointPostRequest(BaseModel):
 
     checkpoint: ThreadCheckpoint = Field(description="Checkpoint to fetch")
     subgraphs: bool | None = Field(default=False, description="Include subgraph states")
+    select: list[str] | None = Field(
+        default=None, description="Fields of the state to return; `values.<key>` returns only that key of the values."
+    )
 
 
 class ThreadState(BaseModel):

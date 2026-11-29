@@ -19,8 +19,8 @@ from fastapi import APIRouter, Request, Response
 from fastapi.responses import JSONResponse
 
 from zorvex_api.config import load_config
-from zorvex_api.constants import LOOPBACK_HOSTS
 from zorvex_api.core.auth import auth_dependency
+from zorvex_api.services.mcp_elicitation import LOOPBACK_HOSTS
 from zorvex_api.services.mcp_server import mcp_transport
 
 router = APIRouter(tags=["MCP"], dependencies=auth_dependency)

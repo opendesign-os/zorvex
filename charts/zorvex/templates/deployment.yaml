@@ -1,0 +1,111 @@
+{{- $fixed := dict
+  "api" (dict "WORKER_COUNT" "0" "RUN_MIGRATIONS_ON_STARTUP" "true")
+  "worker" (dict
+    "WORKER_COUNT" (toString .Values.worker.loops)
+    "N_JOBS_PER_WORKER" (toString .Values.worker.jobs)
+    "WORKER_DRAIN_TIMEOUT" (toString .Values.worker.drainSeconds)
+    "RUN_MIGRATIONS_ON_STARTUP" "false") }}
+{{- $scaled := dict "api" .Values.api.autoscaling.enabled "worker" .Values.worker.autoscaling.keda.enabled }}
+{{- range $role := list "api" "worker" }}
+{{- $values := index $.Values $role }}
+{{- $env := merge (deepCopy $values.env) $.Values.env (index $fixed $role) (dict "PORT" (toString $.Values.port)) }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "zorvex.fullname" $ }}-{{ $role }}
+  labels:
+    {{- include "zorvex.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ $role }}
+spec:
+  {{- if not (index $scaled $role) }}
+  replicas: {{ $values.replicas }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "zorvex.selectorLabels" $ | nindent 6 }}
+      app.kubernetes.io/component: {{ $role }}
+  template:
+    metadata:
+      annotations:
+        {{- if not $.Values.existingSecret }}
+        checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") $ | sha256sum }}
+        {{- end }}
+        {{- with $values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      labels:
+        {{- include "zorvex.selectorLabels" $ | nindent 8 }}
+        app.kubernetes.io/component: {{ $role }}
+        {{- with $values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "zorvex.serviceAccountName" $ }}
+      {{- with $.Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml $.Values.podSecurityContext | nindent 8 }}
+      {{- if eq $role "worker" }}
+      # Past the drain: runs still mid-step are requeued before the pod goes.
+      terminationGracePeriodSeconds: {{ add $.Values.worker.drainSeconds 30 }}
+      {{- end }}
+      {{- with $values.priorityClassName }}
+      priorityClassName: {{ . }}
+      {{- end }}
+      containers:
+        - name: {{ $role }}
+          image: {{ include "zorvex.image" $ }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ $.Values.port }}
+          envFrom:
+            - secretRef:
+                name: {{ include "zorvex.secretName" $ }}
+          env:
+            {{- range $name, $value := $env }}
+            - name: {{ $name }}
+              value: {{ $value | quote }}
+            {{- end }}
+          startupProbe:
+            httpGet: {path: /ok, port: http}
+            periodSeconds: {{ $.Values.startupProbe.periodSeconds }}
+            failureThreshold: {{ $.Values.startupProbe.failureThreshold }}
+          livenessProbe:
+            httpGet: {path: /ok, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 5
+          readinessProbe:
+            httpGet: {path: "/ok?check_db=1", port: http}
+            periodSeconds: 10
+            timeoutSeconds: 5
+          securityContext:
+            {{- toYaml $.Values.securityContext | nindent 12 }}
+          resources:
+            {{- toYaml $values.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+      {{- with $values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $values.topologySpreadConstraints }}
+      topologySpreadConstraints:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

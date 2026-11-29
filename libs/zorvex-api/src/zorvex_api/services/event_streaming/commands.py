@@ -7,7 +7,6 @@ transport differs.
 
 from __future__ import annotations
 
-import re
 from collections.abc import Awaitable, Callable
 from typing import Any, get_args
 from uuid import UUID
@@ -27,6 +26,7 @@ from zorvex_api.models.enums import MultitaskStrategy
 from zorvex_api.models.runs import LangSmithTracer, RunCreate
 from zorvex_api.services.event_streaming.protocol import Response, build_error, build_success
 from zorvex_api.services.run_preparation import Launch, prepare_run
+from zorvex_api.utils.run_utils import INTERRUPT_ID
 
 logger = structlog.getLogger(__name__)
 
@@ -102,7 +102,7 @@ RUN_START_KEYS: frozenset[str] = frozenset(
         "interrupt_before",
         "interrupt_after",
         "multitaskStrategy",
-        "multitask_strategy",
+        "strict_resume",
     }
 )
 INPUT_RESPOND_KEYS: frozenset[str] = frozenset(
@@ -117,12 +117,9 @@ INPUT_RESPOND_KEYS: frozenset[str] = frozenset(
         "metadata",
         "context",
         "assistant_id",
+        "strict_resume",
     }
 )
-
-# langgraph interrupt ids are xxh3-128 hexdigests; a resume map is only
-# recognized as id-targeted when every key matches this shape.
-_INTERRUPT_ID_PATTERN = re.compile(r"[0-9a-f]{32}")
 
 
 def _warn_unknown_keys(method: str, params: dict[str, Any], known: frozenset[str]) -> None:
@@ -163,7 +160,7 @@ async def _run_start(
     assistant_id = params.get("assistant_id")
     if not isinstance(assistant_id, str) or not assistant_id:
         raise _CommandError("invalid_argument", "run.start requires a string assistant_id.")
-    multitask = params.get("multitaskStrategy", params.get("multitask_strategy"))
+    multitask = params.get("multitaskStrategy")
     context = _context(params)
     checkpoint_id = _fork_checkpoint_id(params)
 
@@ -200,6 +197,7 @@ async def _run_start(
         # An unknown strategy enqueues, as on the Agent Server.
         multitask_strategy=multitask if multitask in _MULTITASK_STRATEGIES else None,
         langsmith_tracer=LangSmithTracer.model_validate(tracer) if isinstance(tracer, dict) else None,
+        strict_resume=params.get("strict_resume") is True,
     )
     return build_success(
         command_id, {"run_id": await _start(session, thread_id, request, authorize)}, applied_through_seq=0
@@ -257,6 +255,7 @@ async def _input_respond(
         context=context,
         metadata=params.get("metadata"),
         command=command,
+        strict_resume=params.get("strict_resume") is True,
     )
     return build_success(
         command_id, {"run_id": await _start(session, thread_id, request, authorize)}, applied_through_seq=0
@@ -308,7 +307,7 @@ def _resume(params: dict[str, Any]) -> dict[str, Any]:
 
 
 def _interrupt_id(value: Any) -> str:
-    if not isinstance(value, str) or not _INTERRUPT_ID_PATTERN.fullmatch(value):
+    if not isinstance(value, str) or not INTERRUPT_ID.fullmatch(value):
         raise _CommandError("no_such_interrupt", f"Unknown interrupt id {value!r}.")
     return value
 

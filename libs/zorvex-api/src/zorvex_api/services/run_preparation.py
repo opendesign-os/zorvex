@@ -11,6 +11,8 @@ from asgi_correlation_id import correlation_id
 from fastapi import HTTPException
 from langgraph_sdk import PriorityContext
 from langsmith import utils as ls_utils
+from langsmith.address import AgentAddress, EnvAddressError, resolve_destination
+from langsmith.utils import LangSmithUserError
 from sqlalchemy import ColumnElement, case, func, literal_column, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -39,12 +41,12 @@ from zorvex_api.utils.run_utils import (
     CONTEXT_PROVIDED,
     CRON_ID,
     EVENT_STREAMING_V2,
+    LANGSMITH_ADDRESS,
     LANGSMITH_EXAMPLE_ID,
     LANGSMITH_PROJECT,
     SERVER_KEYS,
     merge_jsonb,
     merge_run_config,
-    stream_modes,
     strip_pinned_config_keys,
 )
 
@@ -223,6 +225,7 @@ _KWARGS_FIELDS = frozenset(
         "interrupt_after",
         "webhook",
         "durability",
+        "strict_resume",
     }
 )
 # Top-level RunsCreate keys a handler may change; the ids and the status only say what is authorized.
@@ -286,29 +289,47 @@ def _markers(request: RunCreate, launch: Launch) -> dict[str, Any]:
     if launch.cron_id is not None:
         markers[CRON_ID] = launch.cron_id
     markers.update(trace_markers())
+    project, address = _tracer_destination(request)
+    if project:
+        markers[LANGSMITH_PROJECT] = project
+    if address:
+        markers[LANGSMITH_ADDRESS] = dict(address)
     tracer = request.langsmith_tracer
-    if tracer and tracer.project_name:
-        markers[LANGSMITH_PROJECT] = tracer.project_name
     if tracer and tracer.example_id:
         markers[LANGSMITH_EXAMPLE_ID] = tracer.example_id
     return markers
 
 
+def _tracer_destination(request: RunCreate) -> tuple[str | None, AgentAddress | None]:
+    """The project or the LangSmith agent the run's ``langsmith_tracer`` names, as LangSmith settles them; 422 if invalid."""
+    tracer = request.langsmith_tracer
+    if tracer is None or (not tracer.project_name and tracer.address is None):
+        return None, None
+    try:
+        return resolve_destination(tracer.project_name or None, tracer.address)
+    except LangSmithUserError as exc:
+        raise HTTPException(422, f"Invalid langsmith_tracer: {exc}") from None
+
+
 def _durability(request: RunCreate) -> Durability | None:
-    """The run's durability, else the deprecated checkpoint_during's (true is async, false exit), else the server's."""
-    if request.durability:
-        return request.durability
-    if request.checkpoint_during is not None:
-        return "async" if request.checkpoint_during else "exit"
-    return load_config().checkpointer.durability
+    """The run's durability, else the server's."""
+    return request.durability or load_config().checkpointer.durability
 
 
 def _langsmith_project(request: RunCreate) -> str | None:
-    """The LangSmith project the run is traced to: its tracer's, else the default; None while tracing is off."""
+    """The LangSmith project the run is traced to: its tracer's, else the deployment's.
+
+    None while tracing is off, and for a run traced to an agent, whose project LangSmith resolves.
+    """
     if not ls_utils.tracing_is_enabled():
         return None
-    tracer = request.langsmith_tracer
-    return (tracer.project_name if tracer else None) or ls_utils.get_tracer_project()
+    project, address = _tracer_destination(request)
+    if project or address:
+        return project
+    try:
+        return resolve_destination()[0]
+    except EnvAddressError:
+        return ls_utils.get_tracer_project()
 
 
 async def prepare_run(
@@ -343,10 +364,6 @@ async def prepare_run(
     # Checked as the caller sent them, before a handler adds its own keys.
     if ((request.config or {}).get("configurable") or {}) and request.context:
         raise HTTPException(400, _BOTH_CONFIGURABLE_AND_CONTEXT)
-    if launch.protocol != "v2" and "lifecycle" in stream_modes(request.stream_mode):
-        raise HTTPException(
-            422, "stream_mode entries ['lifecycle'] are only supported on the v2 event streaming endpoints."
-        )
     filters: Filters | None = None
     if authorize is not None:
         request, filters = await _authorize_run(authorize, thread_id, run_id, request)
@@ -462,8 +479,8 @@ async def prepare_run(
             subgraphs=request.stream_subgraphs,
             # A v2 run always is, as on the Agent Server: its thread's event stream replays it.
             resumable=request.stream_resumable or launch.protocol == "v2",
-            checkpoint_during=request.checkpoint_during is not False,
             durability=_durability(request),
+            strict_resume=request.strict_resume,
         ),
         multitask_strategy=strategy,
         priority=priority,

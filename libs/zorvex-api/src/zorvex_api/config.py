@@ -64,7 +64,7 @@ class HttpConfig(_Strict):
     app: str | None = None
     # Require authentication on the custom app's routes too.
     enable_custom_route_auth: bool = False
-    # The path every route is served under, such as /my-deployment/api (MOUNT_PREFIX overrides it).
+    # The path every route is served under, such as /my-deployment/api.
     mount_prefix: str | None = None
     # Whether the custom app's middleware sees a request before authentication (the default) or after it.
     middleware_order: Literal["middleware_first", "auth_first"] = "middleware_first"
@@ -97,6 +97,9 @@ class StoreIndexConfig(_Strict):
 
 
 class StoreConfig(_Strict):
+    # A langgraph BaseStore of the project's own instead of the built-in Postgres one: the object, or
+    # a callable or context manager making it. index and ttl configure the built-in store.
+    path: str | None = None
     index: StoreIndexConfig | None = None
     # Item expiry as in langgraph.json, merged over Zorvex's defaults (core.database).
     ttl: TTLConfig | None = None
@@ -133,11 +136,13 @@ class SerdeConfig(_Strict):
 
 
 class CheckpointerConfig(_Strict):
-    # The built-in Postgres checkpointer, the only one: thread copies, storage and rollbacks read its tables.
-    backend: Literal["default"] = "default"
+    # A langgraph BaseCheckpointSaver of the project's own instead of the built-in Postgres one: the
+    # object, or a callable or context manager making it. Thread copies, rollbacks and storage
+    # reports take its acopy_thread, adelete_for_runs and astorage.
+    path: str | None = None
     # Thread retention; off when unset.
     ttl: ThreadTTLConfig | None = None
-    # The serializer's options, the Agent Server's defaults when unset.
+    # The built-in checkpointer's serializer options, the Agent Server's defaults when unset.
     serde: SerdeConfig = Field(default_factory=SerdeConfig)
     # Durability for runs that set none; unset keeps LangGraph's default.
     durability: Durability | None = None
@@ -160,6 +165,14 @@ class PriorityConfig(_Strict):
 class AuthConfig(_Strict):
     # './auth.py:auth' (relative to zorvex.json) or 'package.module:auth'.
     path: str | None = None
+
+
+class EncryptionConfig(_Strict):
+    """``encryption``: what seals checkpoints, run input and thread state at rest."""
+
+    # A LangGraph CipherProtocol, or a callable or context manager making it, such as the
+    # built-in 'zorvex_api.core.encryption:aes_gcm' (keys from ZORVEX_ENCRYPTION_KEYS).
+    path: str
 
 
 # --- webhooks: the same keys as LangGraph's langgraph.json block, plus `enabled`.
@@ -199,7 +212,7 @@ class WebhookUrlPolicy(_Strict):
     allowed_ports: list[int] = Field(default_factory=list)
     max_url_length: int = Field(default=2048, gt=0)
     disable_loopback: bool = True
-    # Stricter than LangGraph and upstream Zorvex (False): webhook URLs come from callers, so a target
+    # Stricter than LangGraph (False): webhook URLs come from callers, so a target
     # on the deployment's private network is refused unless the operator opts in.
     disable_private_ips: bool = True
 
@@ -316,6 +329,7 @@ class ZorvexConfig(_Strict):
     checkpointer: CheckpointerConfig = Field(default_factory=CheckpointerConfig)
     webhooks: WebhooksConfig = Field(default_factory=WebhooksConfig)
     auth: AuthConfig = Field(default_factory=AuthConfig)
+    encryption: EncryptionConfig | None = None
     priority: PriorityConfig | None = None
     # Graph id -> its generative UI components file, bundled by @langchain/langgraph-ui (api/ui.py).
     ui: dict[str, str] | None = None
@@ -340,12 +354,12 @@ def load_config() -> ZorvexConfig:
 
 
 def mount_prefix() -> str | None:
-    """The path the API is served under: MOUNT_PREFIX, else ``http.mount_prefix``; None for the root.
+    """The path the API is served under, ``http.mount_prefix``; None for the root.
 
     It starts with ``/``, ends without one, and is never ``/noauth``, the root of
     in-process loopback requests.
     """
-    prefix = (settings.app.MOUNT_PREFIX or load_config().http.mount_prefix or "").rstrip("/")
+    prefix = (load_config().http.mount_prefix or "").rstrip("/")
     if not prefix:
         return None
     if not prefix.startswith("/"):

@@ -2,6 +2,7 @@
 
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, MutableMapping
 from typing import Annotated, Any, Literal
+from uuid import UUID
 
 import structlog
 from fastapi import APIRouter, Header, HTTPException, Query, Request
@@ -14,18 +15,20 @@ from sse_starlette import EventSourceResponse, ServerSentEvent
 from zorvex_api.core import sse
 from zorvex_api.core.auth import auth_dependency
 from zorvex_api.core.authorization import Authorization, Authorize
+from zorvex_api.core.database import db_manager
 from zorvex_api.core.orm import Run as RunORM
 from zorvex_api.core.orm import SessionDep
 from zorvex_api.models import Run, RunCreate, RunsCancel
 from zorvex_api.models.enums import ACTIVE_RUN_STATUSES, TERMINAL_RUN_STATUSES, RunCancellationAction, RunStatus
 from zorvex_api.models.errors import CONFLICT, NOT_FOUND, SSE_RESPONSE
 from zorvex_api.models.runs import RUN_EXECUTION_PARAMS_FIELDS, RunSelectField, run_fields_from_execution_params
-from zorvex_api.services import checkpoints, run_waiters, streaming_service
+from zorvex_api.models.search import MAX_LIMIT
+from zorvex_api.services import run_waiters, streaming_service
 from zorvex_api.services.ownership import on_visible_threads, owned_run, owned_thread
 from zorvex_api.services.run_cleanup import cancel_on_disconnect, request_run_interruption
 from zorvex_api.services.run_preparation import prepare_run
+from zorvex_api.services.streaming_service import Join, parse_namespaces
 from zorvex_api.services.thread_deletion import stop_run_for_delete
-from zorvex_api.settings import settings
 
 CloseHandler = Callable[[MutableMapping[str, Any]], Awaitable[None]]
 
@@ -44,10 +47,19 @@ _NOTHING_TO_CANCEL = (
 )
 
 
-def _run_links(thread_id: str, run_id: str, attach: Literal["join", "stream"]) -> dict[str, str]:
+NAMESPACE_DOC = (
+    "A conversation to stream: a `|`-joined namespace, empty for the main agent (the root graph) or a subagent's, "
+    "such as `tools:<task_id>`. The stream keeps that conversation's events without those of the subagents it "
+    "starts (subgraphs that the `tools` node runs), but with the `lifecycle` events of every subagent below it. "
+    "Repeat it to stream several conversations; events about the whole run always pass. Without it, every event."
+)
+NamespaceQuery = Annotated[list[str] | None, Query(description=NAMESPACE_DOC)]
+
+
+def _run_links(thread_id: str, run_id: str, attach: Literal["join", "stream"], query: str = "") -> dict[str, str]:
     """``Content-Location`` names the run; ``Location`` is where a client attaches to it again."""
     run_url = f"/threads/{thread_id}/runs/{run_id}"
-    return {"Location": f"{run_url}/{attach}", "Content-Location": run_url}
+    return {"Location": f"{run_url}/{attach}{query}", "Content-Location": run_url}
 
 
 def _cancel_on_disconnect_handler(run_id: str) -> CloseHandler:
@@ -57,21 +69,15 @@ def _cancel_on_disconnect_handler(run_id: str) -> CloseHandler:
     return handler
 
 
-def stream_response(
-    run: Run,
-    *,
-    cancel_on_disconnect: bool,
-    last_event_id: str | None = None,
-    stream_mode: list[str] | None = None,
-) -> EventSourceResponse:
-    """The run's SSE stream after *last_event_id*, in *stream_mode*; a client that leaves cancels it on request.
+def stream_response(run: Run, join: Join, *, cancel_on_disconnect: bool) -> EventSourceResponse:
+    """The run's SSE stream as *join* follows it; a client that leaves cancels the run on request.
 
     Only on request: other clients may follow the same run through join or stream.
     """
     return sse.response(
-        streaming_service.stream_run(run, last_event_id, stream_mode),
+        streaming_service.stream_run(run, join),
         close_handler=_cancel_on_disconnect_handler(run.run_id) if cancel_on_disconnect else None,
-        headers=_run_links(run.thread_id, run.run_id, "stream"),
+        headers=_run_links(run.thread_id, run.run_id, "stream", join.query),
     )
 
 
@@ -111,6 +117,7 @@ async def create_and_stream_run(
     thread_id: str,
     request: RunCreate,
     session: SessionDep,
+    namespace: NamespaceQuery = None,
     authorize: Authorization = Authorize("threads", "create_run"),
 ) -> EventSourceResponse:
     """Create a new run and stream its execution via SSE.
@@ -123,12 +130,13 @@ async def create_and_stream_run(
     `"cancel"`. Use `stream_mode` to control which event types are emitted.
 
     A periodic SSE keepalive comment is sent every
-    ``KEEPALIVE_INTERVAL_SECS`` so idle proxies don't drop long-running
+    ``HEARTBEAT_SECONDS`` so idle proxies don't drop long-running
     silent nodes (e.g. agents holding an upstream WebSocket).
     """
     user = authorize.user
+    join = Join(namespaces=parse_namespaces(namespace))
     run = await prepare_run(session, thread_id, request, user, authorize=authorize)
-    return stream_response(run, cancel_on_disconnect=request.on_disconnect == "cancel")
+    return stream_response(run, join, cancel_on_disconnect=request.on_disconnect == "cancel")
 
 
 @router.get("/threads/{thread_id}/runs/{run_id}", response_model=Run, responses={**NOT_FOUND})
@@ -154,7 +162,7 @@ async def get_run(
 async def list_runs(
     thread_id: str,
     session: SessionDep,
-    limit: int = Query(10, ge=1, le=settings.app.MAX_SEARCH_LIMIT, description="Maximum number of runs to return"),
+    limit: int = Query(10, ge=1, le=MAX_LIMIT, description="Maximum number of runs to return"),
     offset: int = Query(0, ge=0, description="Number of runs to skip for pagination"),
     status: RunStatus | None = Query(None, description="Only runs in this status."),
     fields: Annotated[
@@ -280,6 +288,15 @@ async def stream_run(
         None, description="Narrow this connection to a subset of the modes the run was created with."
     ),
     cancel_on_disconnect: bool = Query(False, description="Cancel the run when this client disconnects."),
+    namespace: NamespaceQuery = None,
+    checkpoint_id: UUID | None = Query(
+        None,
+        description=(
+            "Resume after this checkpoint of the run, such as the one the thread's state was just loaded at: "
+            "events up to it are skipped. Used when `Last-Event-ID` is absent, `-` or `-1`; a real "
+            "`Last-Event-ID` takes precedence. A checkpoint the run did not mark replays the whole run."
+        ),
+    ),
     authorize: Authorization = Authorize("threads", "read"),
 ) -> EventSourceResponse:
     """Stream an existing run's execution via SSE.
@@ -287,28 +304,32 @@ async def stream_run(
     Attach to a run that was created without streaming (e.g. via the create
     endpoint) to receive its events in real time. If the run has already
     finished, a single `end` event is emitted. Use the `Last-Event-ID`
-    header to resume from a specific event after a disconnect.
+    header to resume from a specific event after a disconnect, or
+    `checkpoint_id` to resume from a checkpoint of the run.
 
     A periodic SSE keepalive comment is sent every
-    ``KEEPALIVE_INTERVAL_SECS`` so idle proxies don't drop attached streams.
+    ``HEARTBEAT_SECONDS`` so idle proxies don't drop attached streams.
     """
+    join = Join(
+        last_event_id=last_event_id,
+        checkpoint_id=str(checkpoint_id) if checkpoint_id else None,
+        modes=frozenset(stream_mode) if stream_mode else None,
+        namespaces=parse_namespaces(namespace),
+    )
     user = authorize.user
     filters = await authorize({"thread_id": thread_id, "run_id": run_id})
     run = Run.model_validate(await owned_run(session, thread_id, run_id, user, filters=filters))
-    headers = _run_links(thread_id, run_id, "stream")
 
-    # A finished run has nothing left to send but its end; with Last-Event-ID
-    # the stream replays the events the client missed before ending.
-    if run.status in TERMINAL_RUN_STATUSES and not last_event_id:
+    # A finished run has nothing left to send but its end; a resume replays
+    # the events the client missed before ending.
+    if run.status in TERMINAL_RUN_STATUSES and not (last_event_id or checkpoint_id):
 
         async def end_only() -> AsyncGenerator[ServerSentEvent]:
-            yield sse.event("end", {"status": run.status})
+            yield sse.event("end", {"run_id": run.run_id, "status": run.status})
 
-        return sse.response(end_only(), headers=headers)
+        return sse.response(end_only(), headers=_run_links(thread_id, run_id, "stream", join.query))
 
-    return stream_response(
-        run, cancel_on_disconnect=cancel_on_disconnect, last_event_id=last_event_id, stream_mode=stream_mode
-    )
+    return stream_response(run, join, cancel_on_disconnect=cancel_on_disconnect)
 
 
 @router.post(
@@ -326,6 +347,13 @@ async def cancel_run_endpoint(
     session: SessionDep,
     wait: bool = Query(False, description="Answer once the run has stopped, with its result, as join does."),
     action: RunCancellationAction = Query(_CANCEL_ACTION_DEFAULT, description=_CANCEL_ACTION_DOC),
+    reason: Literal["taken"] | None = Query(
+        None,
+        description=(
+            "`taken` marks the run's input absorbed for steering: its `cancel_reason` starts with `taken:`. "
+            "Only with `action=interrupt`; the cancel is otherwise the same."
+        ),
+    ),
     authorize: Authorization = Authorize("threads", "update"),
 ) -> Response:
     """Cancel a pending or running run: interrupt it, or roll it back.
@@ -336,14 +364,17 @@ async def cancel_run_endpoint(
     or a rolled-back run's `UserRollback`, the message saying why. A run that
     already finished is not found (404).
     """
+    if reason == "taken" and action != "interrupt":
+        raise HTTPException(422, "Cancellation reason 'taken' requires action 'interrupt'")
     user = authorize.user
     filters = await authorize({"thread_id": thread_id, "run_id": run_id, "action": action})
     run = await owned_run(session, thread_id, run_id, user, filters=filters)
     if run.status in TERMINAL_RUN_STATUSES:
         raise HTTPException(404, _NOTHING_TO_CANCEL)
-    logger.info("Cancelling run", run_id=run_id, thread_id=thread_id, action=action)
-    reason = f"{action} requested via POST /threads/{{thread_id}}/runs/{{run_id}}/cancel"
-    await request_run_interruption(session, run, action=action, reason=reason)
+    logger.info("Cancelling run", run_id=run_id, thread_id=thread_id, action=action, reason=reason)
+    path = "POST /threads/{thread_id}/runs/{run_id}/cancel"
+    why = f"taken: input absorbed for steering via {path}" if reason else f"{action} requested via {path}"
+    await request_run_interruption(session, run, action=action, reason=why)
     if not wait:
         return Response(status_code=202)
     # Hold no pool connection while the run stops.
@@ -401,6 +432,6 @@ async def delete_run(
     if run.status in ACTIVE_RUN_STATUSES:
         logger.info("Cancelling run before deleting it", run_id=run_id, thread_id=thread_id)
         await stop_run_for_delete(run)
-    await checkpoints.delete_run(thread_id, run_id)
+    await db_manager.get_checkpointer().adelete_for_runs([run_id])
     await session.delete(run)
     await session.commit()

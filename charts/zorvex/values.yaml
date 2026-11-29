@@ -1,0 +1,130 @@
+image:
+  # -- The project's image, built from the Dockerfile `zorvex new` or `zorvex up` writes. Required.
+  repository: ""
+  # -- Defaults to the chart's appVersion.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+# -- PostgreSQL as a libpq URL, rendered into the chart's Secret as DATABASE_URI.
+databaseUri: ""
+# -- Redis 5 or later, rendered into the chart's Secret as REDIS_URI.
+redisUri: ""
+# -- A Secret of your own, loaded as the pods' environment instead of the chart's: it holds
+# DATABASE_URI and REDIS_URI, and any other secret settings.
+existingSecret: ""
+# -- More secret settings for the chart's Secret, such as model provider keys,
+# ZORVEX_WEBHOOK_SECRET or ZORVEX_ENCRYPTION_KEYS.
+secretEnv: {}
+
+# -- Settings of both roles, by name.
+env:
+  LOG_FORMAT: json
+
+# -- The port the server listens on (PORT).
+port: 2026
+
+api:
+  replicas: 2
+  # -- Settings of the API only.
+  env: {}
+  resources: {}
+  autoscaling:
+    # -- An HPA on CPU for the API.
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 70
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
+  podAnnotations: {}
+  podLabels: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  topologySpreadConstraints: []
+  priorityClassName: ""
+
+worker:
+  replicas: 2
+  # -- Worker loops per pod (WORKER_COUNT).
+  loops: 3
+  # -- Runs each loop executes at once (N_JOBS_PER_WORKER): a pod runs loops × jobs.
+  jobs: 10
+  # -- Seconds a stopping worker waits for its runs to reach a step boundary (WORKER_DRAIN_TIMEOUT);
+  # the rest go back to the queue and resume elsewhere from their last checkpoint.
+  drainSeconds: 30
+  # -- Settings of the workers only.
+  env: {}
+  resources: {}
+  autoscaling:
+    keda:
+      # -- A KEDA ScaledObject sizing the workers to the queue: pending plus running runs per pod's slots.
+      enabled: false
+      minReplicaCount: 1
+      maxReplicaCount: 10
+      pollingInterval: 15
+      cooldownPeriod: 300
+      # -- Seconds the queue must stay short before workers are removed.
+      scaleDownStabilizationSeconds: 300
+      # -- Read the queue from Prometheus at this address instead of the API's /metrics.
+      prometheusServerAddress: ""
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
+  podAnnotations: {}
+  podLabels: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  topologySpreadConstraints: []
+  priorityClassName: ""
+
+service:
+  type: ClusterIP
+  port: 2026
+  annotations: {}
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts:
+    - host: zorvex.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+
+serviceAccount:
+  create: true
+  # -- Defaults to the release's full name.
+  name: ""
+  annotations: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: [ALL]
+
+# -- Probe periods; startup may wait on migrations up to STARTUP_TIMEOUT_SECONDS (270 by default).
+startupProbe:
+  periodSeconds: 5
+  failureThreshold: 60
+
+podMonitor:
+  # -- A Prometheus Operator PodMonitor scraping /metrics on both roles.
+  enabled: false
+  interval: 30s
+  labels: {}

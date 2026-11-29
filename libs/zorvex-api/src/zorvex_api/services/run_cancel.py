@@ -11,11 +11,11 @@ active on it, else idle, as on the Agent Server.
 import structlog
 from sqlalchemy import ColumnElement, delete, select
 
+from zorvex_api.core.database import db_manager
 from zorvex_api.core.orm import Run as RunORM
 from zorvex_api.core.orm import get_session_maker
 from zorvex_api.models.enums import ACTIVE_RUN_STATUSES
 from zorvex_api.models.run_job import RunJob
-from zorvex_api.services import checkpoints
 from zorvex_api.services.base_broker import cancelled_error
 from zorvex_api.services.run_status import Ending, finalize_run, settle_threads
 from zorvex_api.services.webhook_delivery import RunOutcome, report_run
@@ -70,7 +70,7 @@ async def rollback_run(
         if await session.scalar(select(RunORM.run_id).where(*conditions).with_for_update()) is None:
             await session.rollback()
             return False
-        await checkpoints.delete_run(thread_id, run_id)
+        await db_manager.get_checkpointer().adelete_for_runs([run_id])
         await session.execute(delete(RunORM).where(RunORM.run_id == run_id))
         await settle_threads(session, [thread_id], "idle", user_id=user_id)
         await session.commit()

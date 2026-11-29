@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.dependencies.utils import get_parameterless_sub_dependant
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 from langgraph.errors import InvalidUpdateError
@@ -40,7 +41,7 @@ from zorvex_api.core import loopback
 from zorvex_api.core.auth import get_auth_backend, require_auth
 from zorvex_api.core.authorization import check_authorization
 from zorvex_api.core.database import db_manager, schema_lock
-from zorvex_api.core.migrations import run_migrations_async
+from zorvex_api.core.migrations import run_migrations_async, wait_for_migrations
 from zorvex_api.core.redis_manager import redis_manager
 from zorvex_api.core.route_merger import (
     merge_exception_handlers,
@@ -87,6 +88,9 @@ logger = structlog.getLogger(__name__)
 # Default CORS headers required for LangGraph SDK stream reconnection
 DEFAULT_EXPOSE_HEADERS = ["Content-Location", "Location"]
 
+# Bodies above it answer 413; None, from HTTP_MAX_REQUEST_BODY_BYTES=0, for no limit.
+_MAX_BODY_SIZE = settings.app.HTTP_MAX_REQUEST_BODY_BYTES or None
+
 
 def _log_connection_help(error: Exception) -> None:
     """Log a helpful error message when database connection fails."""
@@ -112,13 +116,15 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
 
     # Instances starting together set the schema up in turn: the first migrates and creates LangGraph's
     # tables, the others find them there. With many replicas, RUN_MIGRATIONS_ON_STARTUP=false and
-    # `zorvex db upgrade` once per release keep a long migration from holding the others past their probes.
+    # `zorvex db upgrade` once per release keep a long migration from holding the others past their probes;
+    # the instances then wait for it.
     try:
+        if not settings.app.RUN_MIGRATIONS_ON_STARTUP:
+            logger.info("skipping startup migrations (RUN_MIGRATIONS_ON_STARTUP=false)")
+            await wait_for_migrations()
         async with schema_lock():
             if settings.app.RUN_MIGRATIONS_ON_STARTUP:
                 await run_migrations_async()
-            else:
-                logger.info("skipping startup migrations (RUN_MIGRATIONS_ON_STARTUP=false)")
             await db_manager.initialize()
     except (ConnectionRefusedError, OSError) as e:
         _log_connection_help(e)
@@ -177,9 +183,8 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
             stack.push_async_callback(mcp_transport.stop)
 
         # Start cron scheduler (fires due cron jobs)
-        if settings.cron.FF_CRONS_ENABLED:
-            await cron_scheduler.start()
-            stack.push_async_callback(cron_scheduler.stop)
+        await cron_scheduler.start()
+        stack.push_async_callback(cron_scheduler.stop)
 
         # The thread TTL sweeper deletes or compacts expired threads. It runs with
         # or without server defaults: a thread may carry a ttl of its own.
@@ -215,6 +220,11 @@ async def invalid_update_handler(_request: Request, exc: Exception) -> JSONRespo
     return _error_response(400, str(exc))
 
 
+async def not_implemented_handler(_request: Request, exc: Exception) -> JSONResponse:
+    """An operation the project's checkpointer or store does not implement: 501."""
+    return _error_response(501, str(exc) or "Not implemented by this server's checkpointer or store")
+
+
 async def general_exception_handler(_request: Request, _exc: Exception) -> JSONResponse:
     """Anything else is a server bug: a generic 500, the traceback goes to the log."""
     return _error_response(500, "An unexpected error occurred")
@@ -224,6 +234,7 @@ exception_handlers: dict[type[Exception], Callable[..., Any]] = {
     HTTPException: http_exception_handler,
     RequestValidationError: validation_exception_handler,
     InvalidUpdateError: invalid_update_handler,
+    NotImplementedError: not_implemented_handler,
     Exception: general_exception_handler,
 }
 
@@ -332,11 +343,12 @@ def _add_common_middleware(app: FastAPI, cors: CorsConfig) -> None:
     """Add common middleware stack in correct order.
 
     Middleware runs in reverse registration order, so we register:
-    1. ContentTypeFixMiddleware (outermost - fixes text/plain → application/json)
-    2. CORSMiddleware (handles preflight early)
-    3. CorrelationIdMiddleware (adds request ID)
-    4. StructLogMiddleware (logs with correlation ID)
-    5. ConfigurableHeadersMiddleware (innermost - the headers graphs see)
+    1. GZipMiddleware (outermost - compresses responses for clients that accept gzip, never SSE)
+    2. ContentTypeFixMiddleware (fixes text/plain → application/json)
+    3. CORSMiddleware (handles preflight early)
+    4. CorrelationIdMiddleware (adds request ID)
+    5. StructLogMiddleware (logs with correlation ID)
+    6. ConfigurableHeadersMiddleware (innermost - the headers graphs see)
 
     """
     app.add_middleware(ConfigurableHeadersMiddleware)
@@ -344,6 +356,7 @@ def _add_common_middleware(app: FastAPI, cors: CorsConfig) -> None:
     app.add_middleware(CorrelationIdMiddleware)
     _add_cors_middleware(app, cors)
     app.add_middleware(ContentTypeFixMiddleware)
+    app.add_middleware(GZipMiddleware, compresslevel=6)
 
 
 def _protocol_routers(http: HttpConfig) -> list[APIRouter]:
@@ -444,6 +457,8 @@ def create_app() -> FastAPI | Starlette:
             raise TypeError(f"http.app {http.app!r} names a {type(user_app).__name__}; custom apps are FastAPI apps")
         logger.info("Loaded custom app", app=http.app)
         application = user_app
+        if application.max_body_size is None:
+            application.max_body_size = _MAX_BODY_SIZE
         if http.enable_custom_route_auth:
             _apply_auth_to_custom_routes(application, CUSTOM_ROUTE_AUTH)
         if not application.openapi_tags:
@@ -469,6 +484,7 @@ def create_app() -> FastAPI | Starlette:
             lifespan=lifespan,
             openapi_tags=OPENAPI_TAGS,
             servers=[{"url": settings.app.LANGGRAPH_API_URL}] if settings.app.LANGGRAPH_API_URL else None,
+            max_body_size=_MAX_BODY_SIZE,
         )
 
         _add_common_middleware(application, http.cors)

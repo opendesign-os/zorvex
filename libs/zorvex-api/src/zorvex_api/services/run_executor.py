@@ -7,26 +7,31 @@ events to the broker.
 """
 
 import asyncio
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import cache
 from typing import Any
 
 import structlog
 from asgi_correlation_id import correlation_id
+from langchain_core.runnables import RunnableConfig
 from langchain_core.tracers import LangChainTracer
+from langgraph.errors import GraphDrained
 from langgraph.pregel import Pregel
+from langgraph.runtime import RunControl
 from langsmith import Client
 from langsmith import utils as ls_utils
 
-from zorvex_api.core.active_runs import active_runs, executing_runs
-from zorvex_api.models.enums import RunStatus, StreamMode, ThreadStatus
+from zorvex_api.core.active_runs import active_runs, executing_runs, run_controls
+from zorvex_api.core.database import db_manager
+from zorvex_api.models.enums import RunStatus, ThreadStatus
 from zorvex_api.models.run_job import RunJob
 from zorvex_api.observability.tracing import run_span, start_run_trace
 from zorvex_api.services import streaming_service
 from zorvex_api.services.base_broker import cancelled_error
 from zorvex_api.services.broker import broker_manager
 from zorvex_api.services.event_streaming.native_stream import stream_native_v3_events
-from zorvex_api.services.graph_streaming import stream_graph_events
+from zorvex_api.services.graph_streaming import StreamPlan, stream_graph_events
 from zorvex_api.services.langgraph_service import create_run_config, create_thread_config, get_langgraph_service
 from zorvex_api.services.run_cancel import end_cancelled_run
 from zorvex_api.services.run_status import Ending, finalize_run, start_run
@@ -37,8 +42,11 @@ from zorvex_api.services.webhook_delivery import finish_executing
 from zorvex_api.utils.run_utils import (
     CONTEXT_PROVIDED,
     EVENT_STREAMING_V2,
+    LANGSMITH_ADDRESS,
     LANGSMITH_EXAMPLE_ID,
     LANGSMITH_PROJECT,
+    STRICT_RESUME,
+    answered_interrupts,
     map_command_to_langgraph,
     resolve_graph_context,
     stream_modes,
@@ -46,9 +54,7 @@ from zorvex_api.utils.run_utils import (
 
 logger = structlog.getLogger(__name__)
 
-_DEFAULT_STREAM_MODES = ["values"]
-# The v2 stream's own mode; a v1 run that asked for it streams the rest (prepare_run refuses lifecycle).
-_V2_MODES = frozenset({"tools"})
+_DEFAULT_STREAM_MODES = ("values",)
 
 # Cancellation provenance prevents infrastructure stops from looking user-initiated.
 _lease_loss_cancellations: set[str] = set()
@@ -85,16 +91,21 @@ async def _execute(job: RunJob) -> None:
 
     try:
         # A run with after_seconds is not handed over before it is due (created_at): see run_queue.
-        if not await start_run(run_id, user_id=user_id):
+        attempt = await start_run(run_id, user_id=user_id)
+        if attempt is None:
             logger.info("Run became terminal before execution started", run_id=run_id)
             ended = True
             return
         started_at = datetime.now(UTC)
 
-        await _stream_graph(job, final)
+        await _stream_graph(job, final, attempt)
         finalized = await finalize_run(run_id, thread_id, final.ending("success"), user_id=user_id, webhook_job=job)
         ended = True
 
+    except GraphDrained:
+        # Stopped at a step boundary with its progress checkpointed: the draining worker requeues it.
+        resumes_elsewhere = True
+        logger.info("Run drained at a step boundary, skipping finalize for requeue", run_id=run_id)
     except asyncio.CancelledError:
         if run_id in _lease_loss_cancellations:
             resumes_elsewhere = True
@@ -197,8 +208,9 @@ class _FinalState:
         The thread is in error after a failure, interrupted when the graph has
         steps left (an interrupt it paused on, a breakpoint, a cancel mid-run),
         else idle; it keeps the values and interrupts the run left, when known.
+        A resume strict resume refused wrote nothing, so its thread still waits.
         """
-        failed = status in ("error", "timeout")
+        failed = status in ("error", "timeout") and (error or {}).get("error") != "UnknownInterruptError"
         thread_status: ThreadStatus = "error" if failed else "interrupted" if self.has_next else "idle"
         state = None if self.values is None else {"values": self.values, "interrupts": self.interrupts or {}}
         return Ending(status, thread_status, error, state)
@@ -215,54 +227,93 @@ async def _read_final_state(graph: Pregel, job: RunJob, final: _FinalState) -> N
     final.has_next = bool(snapshot.next)
 
 
-async def _stream_graph(job: RunJob, final: _FinalState) -> None:
+@dataclass(frozen=True)
+class _StartPoint:
+    """Where an attempt of a run starts: its graph input, and the interrupts that input answers."""
+
+    input: Any
+    answered: list[str] | None
+
+
+async def _start_point(job: RunJob, attempt: int, config: RunnableConfig) -> _StartPoint:
+    """Set *config* up for the *attempt*, and say where it starts.
+
+    A later attempt of a run that got as far as a checkpoint goes on from its latest one,
+    its input already applied: sending it again would apply it twice. Strict resume checks
+    only the run's own input.
+    """
+    configurable = config["configurable"]
+    config.setdefault("metadata", {})["run_attempt"] = attempt
+    configurable.pop(STRICT_RESUME, None)
+    if attempt > 1 and await _wrote_checkpoint(job):
+        # A forked run pins the checkpoint it started from.
+        configurable.pop("checkpoint_id", None)
+        configurable.pop("checkpoint_map", None)
+        logger.info("Run continues from its last checkpoint", run_id=job.identity.run_id, attempt=attempt)
+        return _StartPoint(input=None, answered=None)
+    if job.kwargs.strict_resume:
+        configurable[STRICT_RESUME] = True
+    return _StartPoint(input=_resolve_input(job), answered=answered_interrupts(job.kwargs.command))
+
+
+async def _stream_graph(job: RunJob, final: _FinalState, attempt: int) -> None:
     """Build the run's graph and stream its events to the broker; *final* gets the state it stops at."""
     run_config = create_run_config(job)
     # The server's markers are for the server; the graph sees none of them.
     configurable = run_config.setdefault("configurable", {})
     mirrors_context = configurable.pop(CONTEXT_PROVIDED, False)
     events_v2 = configurable.pop(EVENT_STREAMING_V2, False)
-    if tracer := _replica(configurable.pop(LANGSMITH_PROJECT, None), configurable.pop(LANGSMITH_EXAMPLE_ID, None)):
+    if tracer := _replica(configurable):
         run_config["callbacks"] = [tracer]
-    execution_input = _resolve_input(job)
-    async with get_langgraph_service().get_graph(
-        job.identity.graph_id,
-        run_config,
-        access_context="threads.create_run",
-        user=job.user,
-        context=job.kwargs.context,
-    ) as graph:
-        try:
-            # Trimmed here rather than inside one producer: both reach LangGraph, and
-            # a key the graph never declared is a TypeError on either of them.
-            context = await resolve_graph_context(graph, job.kwargs.context)
-            if mirrors_context:
-                # What the context schema left out leaves the mirror too.
-                given = job.kwargs.context or {}
-                for key in given.keys() - context.keys():
-                    if configurable.get(key) == given[key]:
-                        configurable.pop(key, None)
-            options = _options(job, context)
-            if events_v2:
-                events = stream_native_v3_events(graph, execution_input, run_config, options)
-            else:
-                events = stream_graph_events(
-                    graph,
-                    execution_input,
-                    run_config,
-                    stream_mode=_resolve_stream_modes(job.kwargs.stream_mode),
-                    subgraphs=job.kwargs.subgraphs,
-                    options=options,
-                )
-            run_id = job.identity.run_id
-            async for event in events:
-                await broker_manager.publish(run_id, event)
-            # The graph has returned: the stream's last event before its end, as on the Agent Server.
-            keys = job.kwargs.feedback_keys
-            if keys and not events_v2 and (urls := await _feedback_urls(run_id, keys)):
-                await broker_manager.publish(run_id, ("feedback", urls))
-        finally:
-            await _read_final_state(graph, job, final)
+    start = await _start_point(job, attempt, run_config)
+    run_id = job.identity.run_id
+    control = run_controls[run_id] = RunControl()
+    try:
+        async with get_langgraph_service().get_graph(
+            job.identity.graph_id,
+            run_config,
+            access_context="threads.create_run",
+            user=job.user,
+            context=job.kwargs.context,
+        ) as graph:
+            try:
+                # Trimmed here rather than inside one producer: both reach LangGraph, and
+                # a key the graph never declared is a TypeError on either of them.
+                context = await resolve_graph_context(graph, job.kwargs.context)
+                if mirrors_context:
+                    # What the context schema left out leaves the mirror too.
+                    given = job.kwargs.context or {}
+                    for key in given.keys() - context.keys():
+                        if configurable.get(key) == given[key]:
+                            configurable.pop(key, None)
+                options = {**_options(job, context), "control": control}
+                if events_v2:
+                    events = stream_native_v3_events(graph, start.input, run_config, options)
+                else:
+                    plan = StreamPlan(
+                        modes=frozenset(stream_modes(job.kwargs.stream_mode) or _DEFAULT_STREAM_MODES),
+                        subgraphs=job.kwargs.subgraphs,
+                        answered=start.answered,
+                        markers=job.kwargs.durability != "exit",
+                    )
+                    events = stream_graph_events(graph, start.input, run_config, plan, options)
+                async for event in events:
+                    await broker_manager.publish(run_id, event)
+                # The graph has returned: the stream's last event before its end, as on the Agent Server.
+                keys = job.kwargs.feedback_keys
+                if keys and not events_v2 and (urls := await _feedback_urls(run_id, keys)):
+                    await broker_manager.publish(run_id, ("feedback", urls))
+            finally:
+                await _read_final_state(graph, job, final)
+    finally:
+        run_controls.pop(run_id, None)
+
+
+async def _wrote_checkpoint(job: RunJob) -> bool:
+    """Whether the thread's latest checkpoint is the run's own, written by an earlier attempt."""
+    config: RunnableConfig = {"configurable": {"thread_id": job.identity.thread_id, "checkpoint_ns": ""}}
+    latest = await db_manager.get_checkpointer().aget_tuple(config)
+    return latest is not None and latest.metadata.get("run_id") == job.identity.run_id
 
 
 def _options(job: RunJob, context: dict[str, Any]) -> dict[str, Any]:
@@ -295,11 +346,19 @@ async def _feedback_urls(run_id: str, keys: list[str]) -> dict[str, str] | None:
     return {key: token.url for key, token in zip(keys, tokens, strict=False)}
 
 
-def _replica(project: str | None, example_id: str | None) -> LangChainTracer | None:
-    """A tracer to the LangSmith project the run named, besides the default one, while tracing is on."""
-    if not project or not ls_utils.tracing_is_enabled() or project == ls_utils.get_tracer_project():
+def _replica(configurable: dict[str, Any]) -> LangChainTracer | None:
+    """A tracer to the LangSmith project or agent the run named, besides the deployment's, while tracing is on.
+
+    Takes the run's LangSmith markers out of *configurable*.
+    """
+    project = configurable.pop(LANGSMITH_PROJECT, None)
+    address = configurable.pop(LANGSMITH_ADDRESS, None)
+    example_id = configurable.pop(LANGSMITH_EXAMPLE_ID, None)
+    if not (project or address) or not ls_utils.tracing_is_enabled():
         return None
-    return LangChainTracer(project_name=project, example_id=example_id)
+    if address is None and project == ls_utils.get_tracer_project():
+        return None
+    return LangChainTracer(project_name=project, address=address, example_id=example_id)
 
 
 def _resolve_input(job: RunJob) -> Any:
@@ -307,13 +366,6 @@ def _resolve_input(job: RunJob) -> Any:
     if job.kwargs.command is not None:
         return map_command_to_langgraph(job.kwargs.command)
     return job.kwargs.input
-
-
-def _resolve_stream_modes(stream_mode: StreamMode | list[StreamMode] | None) -> list[str]:
-    """The modes a v1 stream carries: values when the run named none, and never the v2 stream's own."""
-    if stream_mode is None:
-        return _DEFAULT_STREAM_MODES.copy()
-    return [mode for mode in stream_modes(stream_mode) if mode not in _V2_MODES]
 
 
 async def _signal_run_done(run_id: str) -> None:

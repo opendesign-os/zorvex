@@ -1,31 +1,29 @@
 # $project_name
 
-A LangGraph agent served by Zorvex, a self-hosted server for the LangSmith Deployment Agent Server API.
+由 Zorvex 运行的 LangGraph 智能体。Zorvex 是提供 LangSmith Agent Server API 的自托管服务器。
 
-## Run it
+## 运行
 
 ```bash
 uv sync
 uv run zorvex dev
 ```
 
-`zorvex dev` starts PostgreSQL with Docker or Podman, then serves the graph on <http://127.0.0.1:2026>, reloading on
-code changes; the API reference is at <http://127.0.0.1:2026/docs>. Its first run creates `.env` from `.env.example`:
-put your model provider's key there (`OPENAI_API_KEY` for `openai/...` models) and start it again.
+`zorvex dev` 用 Docker 或 Podman 启动 PostgreSQL，然后在 <http://127.0.0.1:2026> 提供图，代码改动后自动重载；API 文档
+位于 <http://127.0.0.1:2026/docs>。首次运行会从 `.env.example` 生成 `.env`：在其中填写模型服务商的密钥
+（`openai/...` 模型填 `OPENAI_API_KEY`），然后重新启动。
 
-`uv run zorvex up --wait` runs it all in containers instead: PostgreSQL, Redis and the server, built from the
-`Dockerfile`.
+`uv run zorvex up --wait` 则全部在容器中运行：PostgreSQL、Redis，以及用 `Dockerfile` 构建的服务器。
 
-## The model
+## 模型
 
-The model is `provider/model`: `openai/gpt-4o-mini`, unless `MODEL` in `.env` or a run's context names another
-(`src/$slug/context.py`). Only the first slash separates the two, so `openai/deepseek-ai/DeepSeek-V3` asks provider
-`openai` for the model `deepseek-ai/DeepSeek-V3`. Set `OPENAI_BASE_URL` to have an OpenAI-compatible gateway serve
-`openai/...` models.
+模型写作 `provider/model`，默认为 `openai/gpt-4o-mini`；`.env` 中的 `MODEL` 或 run 的 context 可以指定其他模型
+（`src/$slug/context.py`）。只有第一个斜杠用于分隔，因此 `openai/deepseek-ai/DeepSeek-V3` 表示向 `openai` 请求模型
+`deepseek-ai/DeepSeek-V3`。设置 `OPENAI_BASE_URL` 可让兼容 OpenAI 的网关提供 `openai/...` 模型。
 
-## Layout
+## 目录结构
 
-- `zorvex.json`: the graphs Zorvex serves
-- `src/$slug/`: `graph.py` and the modules it imports
-- `.env.example`: what `.env` starts from
-- `docker-compose.yml`, `Dockerfile`: PostgreSQL, Redis and the server, for `zorvex up`
+- `zorvex.json`：Zorvex 提供的图
+- `src/$slug/`：`graph.py` 及其导入的模块
+- `.env.example`：生成 `.env` 的模板
+- `docker-compose.yml`、`Dockerfile`：供 `zorvex up` 使用的 PostgreSQL、Redis 和服务器

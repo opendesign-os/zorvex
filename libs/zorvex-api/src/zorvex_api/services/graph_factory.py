@@ -7,12 +7,10 @@ for, so it can build the graph for that user and config. The contract is
 ``langgraph_sdk.runtime.ServerRuntime``'s.
 """
 
-import asyncio
 import dataclasses
 import inspect
 import typing
-from collections.abc import AsyncGenerator, Callable
-from contextlib import asynccontextmanager
+from collections.abc import Callable
 from typing import Any, get_args, get_origin
 
 from langchain_core.runnables import RunnableConfig
@@ -122,18 +120,3 @@ def _context_type(annotation: Any) -> Any:
     if origin is None:
         return None
     return next((t for t in map(_context_type, get_args(annotation)) if t is not None), None)
-
-
-@asynccontextmanager
-async def generate_graph(value: Any) -> AsyncGenerator[Any]:
-    """What a factory returned, entered when it is a context manager and awaited when it is a coroutine."""
-    if hasattr(value, "__aenter__") and hasattr(value, "__aexit__"):
-        async with value as graph:
-            yield graph
-    elif hasattr(value, "__enter__") and hasattr(value, "__exit__"):
-        with value as graph:
-            yield graph
-    elif asyncio.iscoroutine(value):
-        yield await value
-    else:
-        yield value

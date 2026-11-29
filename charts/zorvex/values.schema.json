@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["image"],
+  "properties": {
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repository"],
+      "properties": {
+        "repository": {"type": "string", "minLength": 1},
+        "tag": {"type": "string"},
+        "pullPolicy": {"enum": ["Always", "IfNotPresent", "Never"]}
+      }
+    },
+    "imagePullSecrets": {"type": "array"},
+    "databaseUri": {"type": "string"},
+    "redisUri": {"type": "string"},
+    "existingSecret": {"type": "string"},
+    "secretEnv": {"$ref": "#/$defs/env"},
+    "env": {"$ref": "#/$defs/env"},
+    "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+    "api": {
+      "$ref": "#/$defs/role",
+      "properties": {
+        "autoscaling": {
+          "type": "object",
+          "properties": {
+            "enabled": {"type": "boolean"},
+            "minReplicas": {"type": "integer", "minimum": 1},
+            "maxReplicas": {"type": "integer", "minimum": 1},
+            "targetCPUUtilizationPercentage": {"type": "integer", "minimum": 1, "maximum": 100}
+          }
+        }
+      }
+    },
+    "worker": {
+      "$ref": "#/$defs/role",
+      "properties": {
+        "loops": {"type": "integer", "minimum": 1},
+        "jobs": {"type": "integer", "minimum": 1},
+        "drainSeconds": {"type": "integer", "minimum": 0},
+        "autoscaling": {
+          "type": "object",
+          "properties": {
+            "keda": {
+              "type": "object",
+              "properties": {
+                "enabled": {"type": "boolean"},
+                "minReplicaCount": {"type": "integer", "minimum": 0},
+                "maxReplicaCount": {"type": "integer", "minimum": 1},
+                "pollingInterval": {"type": "integer", "minimum": 1},
+                "cooldownPeriod": {"type": "integer", "minimum": 0},
+                "scaleDownStabilizationSeconds": {"type": "integer", "minimum": 0},
+                "prometheusServerAddress": {"type": "string"}
+              }
+            }
+          }
+        }
+      }
+    },
+    "service": {"type": "object"},
+    "ingress": {"type": "object"},
+    "serviceAccount": {"type": "object"},
+    "podSecurityContext": {"type": "object"},
+    "securityContext": {"type": "object"},
+    "startupProbe": {
+      "type": "object",
+      "properties": {
+        "periodSeconds": {"type": "integer", "minimum": 1},
+        "failureThreshold": {"type": "integer", "minimum": 1}
+      }
+    },
+    "podMonitor": {"type": "object"}
+  },
+  "$defs": {
+    "env": {
+      "type": "object",
+      "additionalProperties": {"type": ["string", "number", "boolean"]}
+    },
+    "role": {
+      "type": "object",
+      "properties": {
+        "replicas": {"type": "integer", "minimum": 0},
+        "env": {"$ref": "#/$defs/env"},
+        "resources": {"type": "object"},
+        "podDisruptionBudget": {"type": "object"},
+        "podAnnotations": {"type": "object"},
+        "podLabels": {"type": "object"},
+        "nodeSelector": {"type": "object"},
+        "tolerations": {"type": "array"},
+        "affinity": {"type": "object"},
+        "topologySpreadConstraints": {"type": "array"},
+        "priorityClassName": {"type": "string"}
+      }
+    }
+  }
+}

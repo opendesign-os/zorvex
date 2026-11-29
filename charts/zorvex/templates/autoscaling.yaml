@@ -1,0 +1,75 @@
+{{- with .Values.api.autoscaling }}
+{{- if .enabled }}
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ include "zorvex.fullname" $ }}-api
+  labels:
+    {{- include "zorvex.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: api
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ include "zorvex.fullname" $ }}-api
+  minReplicas: {{ .minReplicas }}
+  maxReplicas: {{ .maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ .targetCPUUtilizationPercentage }}
+{{- end }}
+{{- end }}
+{{- with .Values.worker.autoscaling.keda }}
+{{- if .enabled }}
+{{- $slots := include "zorvex.workerSlots" $ }}
+---
+# Workers sized to the queue: (pending + running runs) / the slots of one pod.
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: {{ include "zorvex.fullname" $ }}-worker
+  labels:
+    {{- include "zorvex.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: worker
+spec:
+  scaleTargetRef:
+    name: {{ include "zorvex.fullname" $ }}-worker
+  minReplicaCount: {{ .minReplicaCount }}
+  maxReplicaCount: {{ .maxReplicaCount }}
+  pollingInterval: {{ .pollingInterval }}
+  cooldownPeriod: {{ .cooldownPeriod }}
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleDown:
+          stabilizationWindowSeconds: {{ .scaleDownStabilizationSeconds }}
+    {{- if not .prometheusServerAddress }}
+    scalingModifiers:
+      formula: pending + running
+      target: {{ $slots | quote }}
+      metricType: AverageValue
+    {{- end }}
+  triggers:
+    {{- if .prometheusServerAddress }}
+    - type: prometheus
+      metricType: AverageValue
+      metadata:
+        serverAddress: {{ .prometheusServerAddress }}
+        query: max(lg_api_num_pending_runs) + max(lg_api_num_running_runs)
+        threshold: {{ $slots | quote }}
+    {{- else }}
+    {{- range $name := list "pending" "running" }}
+    - type: metrics-api
+      name: {{ $name }}
+      metadata:
+        url: http://{{ include "zorvex.fullname" $ }}-api.{{ $.Release.Namespace }}.svc:{{ $.Values.service.port }}/metrics?format=json
+        valueLocation: queue.n_{{ $name }}
+        targetValue: {{ $slots | quote }}
+    {{- end }}
+    {{- end }}
+{{- end }}
+{{- end }}

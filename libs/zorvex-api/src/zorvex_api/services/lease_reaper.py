@@ -30,6 +30,8 @@ from zorvex_api.settings import settings
 logger = structlog.getLogger(__name__)
 
 _MAX_RETRIES_ERROR = {"error": "Error", "message": "Max retries exceeded after repeated worker failures"}
+# A due run nobody claimed for this long is missing from the queue: the reaper queues it again.
+_STUCK_PENDING_SECONDS = 120
 
 
 class LeaseReaper(PeriodicTask):
@@ -38,7 +40,7 @@ class LeaseReaper(PeriodicTask):
     name = "lease reaper"
 
     def interval(self) -> float:
-        return settings.worker.REAPER_INTERVAL_SECONDS
+        return settings.worker.reaper_interval_seconds
 
     async def tick(self) -> None:
         """Find crashed workers and stuck pending runs, recover them."""
@@ -94,7 +96,7 @@ class LeaseReaper(PeriodicTask):
                 select(RunORM.run_id).where(
                     RunORM.claimed_by.is_(None),
                     runnable(now),
-                    RunORM.created_at < now - timedelta(seconds=settings.worker.STUCK_PENDING_THRESHOLD_SECONDS),
+                    RunORM.created_at < now - timedelta(seconds=_STUCK_PENDING_SECONDS),
                 )
             )
             stuck_pending = [row[0] for row in stuck_result.fetchall()]

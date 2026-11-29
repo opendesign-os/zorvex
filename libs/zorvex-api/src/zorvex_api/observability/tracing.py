@@ -20,8 +20,8 @@ Server, a run created by a request that continues its caller's trace continues i
 too: the run's configurable carries the request span's context to the worker
 (__otel_traceparent__, __otel_tracestate__), which runs the graph under a CONSUMER
 span, worker.stream_run, and its webhook carries the current span's context on.
-Any other run is a trace of its own (its run id as the trace id, see
-OTEL_TRACE_ID_FROM_RUN_ID), so a trace is still found by its run id.
+Any other run is a trace of its own, its run id the trace id unless a ratio
+sampler would then sample by a UUID's biased bits, so a trace is found by its run id.
 Every span of a run carries the run's user and thread under the names
 Phoenix reads (user.id, session.id) and those Langfuse filters on (langfuse.*),
 with the run's metadata as langfuse.trace.metadata.<key>: Langfuse filters only
@@ -54,7 +54,6 @@ from opentelemetry.util.types import AttributeValue
 
 from zorvex_api import __version__
 from zorvex_api.models.run_job import RunJob
-from zorvex_api.settings import settings
 from zorvex_api.utils.run_utils import OTEL_TRACEPARENT, OTEL_TRACESTATE
 
 logger = structlog.getLogger(__name__)
@@ -122,12 +121,7 @@ def setup_tracing(app: FastAPI) -> None:
         logger.info("Trace export is off (OTEL_TRACES_EXPORTER unset or none)")
         return
 
-    _trace_id_from_run_id = settings.observability.OTEL_TRACE_ID_FROM_RUN_ID
-    if _trace_id_from_run_id and os.getenv(OTEL_TRACES_SAMPLER, "").lower() in _RATIO_SAMPLERS:
-        logger.warning(
-            "OTEL_TRACE_ID_FROM_RUN_ID is off: a ratio sampler would sample by the biased bits of a run id's UUID"
-        )
-        _trace_id_from_run_id = False
+    _trace_id_from_run_id = os.getenv(OTEL_TRACES_SAMPLER, "").lower() not in _RATIO_SAMPLERS
 
     provider = TracerProvider(resource=_resource(), id_generator=_RunIdGenerator())
     provider.add_span_processor(_RunAttributes())

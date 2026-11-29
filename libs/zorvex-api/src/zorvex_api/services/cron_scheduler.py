@@ -1,6 +1,6 @@
 """Firing crons: claim the enabled crons whose next time has passed, start a run for each, move each on.
 
-A claim holds a cron for CRON_CLAIM_DURATION_SECONDS (``claimed_until``), so
+A claim holds a cron for five minutes (``claimed_until``), so
 instances polling together fire it once and a slow firing does not race the
 next tick. Claims are taken and judged by the database's clock, which every
 instance shares. Firing is at least once: an instance that dies between starting
@@ -21,9 +21,11 @@ from zorvex_api.models import Run, RunCreate, User
 from zorvex_api.services.cron_service import next_run_date
 from zorvex_api.services.periodic import PeriodicTask
 from zorvex_api.services.run_preparation import Launch, prepare_run, prepare_stateless_run
-from zorvex_api.settings import settings
 
 logger = structlog.getLogger(__name__)
+
+_POLL_SECONDS = 5
+_CLAIM = timedelta(minutes=5)
 
 
 async def start_cron_run(session: AsyncSession, cron: CronORM, user: User) -> Run:
@@ -46,10 +48,8 @@ async def start_cron_run(session: AsyncSession, cron: CronORM, user: User) -> Ru
 async def _claim_due(now: datetime) -> list[CronORM]:
     """Claim the enabled crons whose next time has passed and that nobody holds, the most overdue first.
 
-    SKIP LOCKED gives instances polling together disjoint claims. At most
-    CRON_SCHEDULER_BATCH_SIZE crons when that is positive.
+    SKIP LOCKED gives instances polling together disjoint claims.
     """
-    batch = settings.cron.CRON_SCHEDULER_BATCH_SIZE
     async with get_session_maker()() as session:
         due = await session.scalars(
             select(CronORM.cron_id)
@@ -59,7 +59,6 @@ async def _claim_due(now: datetime) -> list[CronORM]:
                 CronORM.claimed_until.is_(None) | (CronORM.claimed_until <= func.now()),
             )
             .order_by(CronORM.next_run_date.asc())
-            .limit(batch if batch > 0 else None)
             .with_for_update(skip_locked=True)
         )
         cron_ids = list(due.all())
@@ -69,7 +68,7 @@ async def _claim_due(now: datetime) -> list[CronORM]:
                 await session.scalars(
                     update(CronORM)
                     .where(CronORM.cron_id.in_(cron_ids))
-                    .values(claimed_until=func.now() + timedelta(seconds=settings.cron.CRON_CLAIM_DURATION_SECONDS))
+                    .values(claimed_until=func.now() + _CLAIM)
                     .returning(CronORM)
                 )
             )
@@ -108,14 +107,14 @@ async def _fire(session: AsyncSession, cron: CronORM) -> None:
 
 
 class CronScheduler(PeriodicTask):
-    """Fires due crons every CRON_SCHEDULER_SLEEP_TIME seconds, and at once after a full batch."""
+    """Fires the due crons every five seconds."""
 
     name = "cron scheduler"
 
     def interval(self) -> float:
-        return settings.cron.CRON_SCHEDULER_SLEEP_TIME
+        return _POLL_SECONDS
 
-    async def tick(self) -> bool:
+    async def tick(self) -> None:
         due = await _claim_due(datetime.now(UTC))
         if due:
             logger.info("Firing due crons", count=len(due))
@@ -128,8 +127,6 @@ class CronScheduler(PeriodicTask):
                     logger.exception("Failed to fire cron job", cron_id=cron.cron_id)
                     with contextlib.suppress(Exception):
                         await session.rollback()
-        batch = settings.cron.CRON_SCHEDULER_BATCH_SIZE
-        return 0 < batch <= len(due)
 
 
 cron_scheduler = CronScheduler()

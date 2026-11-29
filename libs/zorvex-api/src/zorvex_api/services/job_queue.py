@@ -7,7 +7,7 @@ due: runs start by priority, then in turn. Queueing a run already queued leaves 
 from collections.abc import Mapping, Sequence
 from datetime import datetime
 
-from zorvex_api.core.redis_manager import redis_manager
+from zorvex_api.core.redis_manager import QUEUE_BLOCK_SECONDS, redis_manager
 from zorvex_api.settings import settings
 
 # Wider than any epoch milliseconds, while every band's scores stay exact in a double.
@@ -25,12 +25,12 @@ async def push(entries: Mapping[str, float]) -> None:
         await redis_manager.get_client().zadd(settings.redis.queue_key, dict(entries))
 
 
-async def pop(timeout: float) -> tuple[str, float] | None:
-    """The queue's head and its score, waiting up to *timeout* seconds; None when the wait ends empty.
+async def pop() -> tuple[str, float] | None:
+    """The queue's head and its score, waiting up to QUEUE_BLOCK_SECONDS; None when the wait ends empty.
 
     Raises RedisError, a timed-out read included.
     """
-    result = await redis_manager.get_blocking_client().bzpopmin(settings.redis.queue_key, timeout=timeout)
+    result = await redis_manager.get_blocking_client().bzpopmin(settings.redis.queue_key, timeout=QUEUE_BLOCK_SECONDS)
     return None if result is None else (str(result[1]), float(result[2]))
 
 

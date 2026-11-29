@@ -19,8 +19,8 @@ from zorvex_api.services.webhook_delivery import RunOutcome, report_run
 logger = structlog.getLogger(__name__)
 
 
-async def start_run(run_id: str, *, user_id: str) -> bool:
-    """Move an active run to running without reviving a terminal run."""
+async def start_run(run_id: str, *, user_id: str) -> int | None:
+    """Move an active run to running without reviving a terminal run: its attempt, None when it has ended."""
     maker = get_session_maker()
     async with maker() as session:
         result = await session.execute(
@@ -30,15 +30,15 @@ async def start_run(run_id: str, *, user_id: str) -> bool:
                 RunORM.user_id == user_id,
                 RunORM.status.in_(ACTIVE_RUN_STATUSES),
             )
-            .values(status="running", updated_at=datetime.now(UTC))
-            .returning(RunORM.run_id)
+            .values(status="running", attempts=RunORM.attempts + 1, updated_at=datetime.now(UTC))
+            .returning(RunORM.attempts)
         )
-        started = result.scalar_one_or_none() is not None
-        if started:
-            await session.commit()
-        else:
+        attempt = result.scalar_one_or_none()
+        if attempt is None:
             await session.rollback()
-        return started
+        else:
+            await session.commit()
+        return attempt
 
 
 async def settle_threads(

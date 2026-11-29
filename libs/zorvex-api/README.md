@@ -1,36 +1,34 @@
 # zorvex-api
 
-The server of [Zorvex](https://github.com/opendesign-os/zorvex): a FastAPI app that runs
-[LangGraph](https://github.com/langchain-ai/langgraph) graphs behind the LangSmith Deployment Agent Server API, on
-PostgreSQL. The LangGraph SDKs, and the clients built on them, work against it unchanged.
+[Zorvex](https://github.com/opendesign-os/zorvex) 的服务器：一个基于 FastAPI 的应用，以 LangSmith Agent Server 的
+API 运行 [LangGraph](https://github.com/langchain-ai/langgraph) 图，数据存放在 PostgreSQL。LangGraph SDK 以及基于
+它构建的客户端无需改动即可接入。
 
-To create and run projects, install [zorvex-cli](https://pypi.org/project/zorvex-cli/) instead: it brings this
-package along with the `zorvex` command.
+创建和运行项目请安装 [zorvex-cli](https://pypi.org/project/zorvex-cli/)，它会连同本包和 `zorvex` 命令一起安装。
 
-## Running it directly
+## 直接运行
 
 ```bash
 pip install zorvex-api
-export DATABASE_URI=postgresql://zorvex:secret@localhost:5432/zorvex   # the zorvex.json in the working directory serves
+export DATABASE_URI=postgresql://zorvex:secret@localhost:5432/zorvex   # 使用当前目录下的 zorvex.json
 uvicorn zorvex_api.main:app --host 0.0.0.0 --port 2026
 ```
 
-The server applies its database migrations as it starts. On Windows, add
-`--loop zorvex_api.utils.event_loop:selector_loop_factory`: psycopg's async mode needs a selector event loop.
+服务器启动时会执行数据库迁移。在 Windows 上需要加 `--loop zorvex_api.utils.event_loop:selector_loop_factory`：
+psycopg 的异步模式需要 selector 事件循环。
 
-## What it serves
+## 提供的接口
 
-- `/assistants`, `/threads`, `/runs`, `/runs/crons` and `/store`: the Agent Server API, as `langgraph-api` 0.18 serves
-  it, with SSE streaming and resumable streams.
-- `/threads/{thread_id}/stream/events` and `/threads/{thread_id}/commands`: the Agent Protocol v2 event stream, over
-  SSE and WebSocket.
-- `/mcp`: the deployment's assistants as an MCP server.
-- `/a2a/{assistant_id}`: each assistant as an A2A agent, with its agent card.
-- `/ok`, `/info` and `/metrics`: liveness, version and features, Prometheus metrics; `/docs` for the API reference.
+- `/assistants`、`/threads`、`/runs`、`/runs/crons` 和 `/store`：Agent Server API，行为与 `langgraph-api` 0.19
+  一致，支持 SSE 流式输出与续流。
+- `/threads/{thread_id}/stream/events` 和 `/threads/{thread_id}/commands`：Agent Protocol v2 事件流，基于 SSE 与
+  WebSocket。
+- `/mcp`：把部署内的 assistant 作为 MCP 服务器。
+- `/a2a/{assistant_id}`：把每个 assistant 作为 A2A 智能体，附带其 agent card。
+- `/ok`、`/info` 和 `/metrics`：存活检查、版本与特性、Prometheus 指标；`/docs` 为 API 文档。
 
-## Learn more
+## 了解更多
 
-Configuration (`zorvex.json` and the environment), deployment and API compatibility are covered in the
-[Zorvex README](https://github.com/opendesign-os/zorvex#readme).
+配置（`zorvex.json` 与环境变量）、部署和 API 兼容性见 [Zorvex README](https://github.com/opendesign-os/zorvex#readme)。
 
-Licensed under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0).
+基于 [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0) 许可发布。

@@ -147,4 +147,4 @@ class BaseBrokerManager(ABC):
             return
         if error is not None:
             await broker.put(await self.allocate_event_id(run_id), ("error", error))
-        await broker.put(await self.allocate_event_id(run_id), ("end", {"status": status}))
+        await broker.put(await self.allocate_event_id(run_id), ("end", {"run_id": run_id, "status": status}))

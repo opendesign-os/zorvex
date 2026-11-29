@@ -31,9 +31,9 @@ from zorvex_api.core.orm import Thread as ThreadORM
 from zorvex_api.core.orm import get_session_maker
 from zorvex_api.models.auth import User, as_base_user
 from zorvex_api.models.run_job import RunJob
-from zorvex_api.services.graph_factory import GraphFactory, generate_graph
+from zorvex_api.services.graph_factory import GraphFactory
 from zorvex_api.utils.headers import request_headers, with_headers
-from zorvex_api.utils.loader import load_object
+from zorvex_api.utils.loader import load_object, resolved
 
 logger = structlog.get_logger(__name__)
 
@@ -145,7 +145,7 @@ class LangGraphService:
                 if access_context != "threads.create_run":
                     config = with_headers(dict(config), request_headers.get())
                 value = value(ensure_config(with_user(config, user)), runtime)
-            async with generate_graph(value) as built:
+            async with resolved(value) as built:
                 graph = _compiled(built, graph_id)
                 update: dict[str, Any] = {"checkpointer": db_manager.get_checkpointer(), "store": store}
                 if graph.name == _UNNAMED_GRAPH:

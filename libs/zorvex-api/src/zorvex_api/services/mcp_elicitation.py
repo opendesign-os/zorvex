@@ -39,8 +39,10 @@ from pydantic import TypeAdapter
 from pydantic import ValidationError as PydanticValidationError
 from referencing.exceptions import Unresolvable
 
-from zorvex_api.constants import LOOPBACK_HOSTS
 from zorvex_api.services.mcp_forms import FormSchema, FormTooLarge, UnsupportedSchema
+
+# The hosts that name this machine: an MCP client there may send any Origin, and may be sent to http.
+LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 
 logger = structlog.getLogger(__name__)
 

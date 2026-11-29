@@ -12,9 +12,8 @@ class PeriodicTask:
     """Calls ``tick`` every ``interval()`` seconds, from ``start()`` until ``stop()``.
 
     The first tick runs at once, so what fell due while the server was down is
-    handled without waiting. A tick that returns True is followed by the next
-    at once; one that fails is logged and waited out like any other, so an
-    outage cannot spin the loop.
+    handled without waiting. A tick that fails is logged and waited out like any
+    other, so an outage cannot spin the loop.
     """
 
     name = "periodic task"
@@ -26,8 +25,8 @@ class PeriodicTask:
         """Seconds between ticks."""
         raise NotImplementedError
 
-    async def tick(self) -> bool | None:
-        """One pass; True to start the next one at once."""
+    async def tick(self) -> None:
+        """One pass."""
         raise NotImplementedError
 
     async def start(self) -> None:
@@ -44,10 +43,8 @@ class PeriodicTask:
 
     async def _loop(self) -> None:
         while True:
-            again = False
             try:
-                again = bool(await self.tick())
+                await self.tick()
             except Exception:
                 logger.exception("Tick failed", task=self.name)
-            if not again:
-                await asyncio.sleep(self.interval())
+            await asyncio.sleep(self.interval())

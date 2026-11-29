@@ -15,7 +15,6 @@ from asgi_correlation_id import correlation_id
 from starlette.datastructures import URL
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from zorvex_api.settings import settings
 from zorvex_api.utils.headers import logged_headers
 
 access_logger = structlog.stdlib.get_logger("app.access_logs")
@@ -47,16 +46,20 @@ class StructLogMiddleware:
             _log_access(scope, response, time.perf_counter_ns() - start)
 
 
+# Health probes and metrics scrapes: every few seconds per instance, at debug when they succeed.
+_QUIET_PATHS = ("/ok", "/metrics")
+
+
 def _log_access(scope: Scope, response: dict[str, Any], duration_ns: int) -> None:
-    """Log the request at info, a 4xx at warning and a 5xx at error; LOG_EXCLUDE_PATHS skip successes."""
+    """Log the request at info, a 4xx at warning and a 5xx at error; a probe or scrape that succeeds at debug."""
     path: str = scope["path"]
     status_code: int = response["status"]
-    if status_code < 400 and any(path.startswith(prefix) for prefix in settings.app.log_exclude_paths):
-        return
     client_host, client_port = scope.get("client") or ("unknown", 0)
     method, version = scope["method"], scope["http_version"]
     url = URL(scope=scope)
     level = logging.ERROR if status_code >= 500 else logging.WARNING if status_code >= 400 else logging.INFO
+    if level == logging.INFO and path.endswith(_QUIET_PATHS):
+        level = logging.DEBUG
     headers: dict[str, Any] = {}
     if requested := logged_headers(_decoded(scope["headers"])):
         headers["req_header"] = requested

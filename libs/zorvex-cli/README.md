@@ -1,19 +1,18 @@
 # zorvex-cli
 
-The command line of [Zorvex](https://github.com/opendesign-os/zorvex), a self-hosted server for
-[LangGraph](https://github.com/langchain-ai/langgraph) agents that serves the LangSmith Deployment Agent Server API.
-The LangGraph SDKs, and the clients built on them, work against it unchanged.
+[Zorvex](https://github.com/opendesign-os/zorvex) 的命令行工具。Zorvex 是 [LangGraph](https://github.com/langchain-ai/langgraph)
+智能体的自托管服务器，提供 LangSmith Agent Server 的 API，LangGraph SDK 以及基于它构建的客户端无需改动即可接入。
 
-## Install
+## 安装
 
 ```bash
-uv tool install zorvex-cli    # or: pip install zorvex-cli
+uv tool install zorvex-cli    # 或：pip install zorvex-cli
 ```
 
-The server, [zorvex-api](https://pypi.org/project/zorvex-api/), comes with it. You need Python 3.12 or later, and
-Docker or Podman for the local PostgreSQL.
+服务器 [zorvex-api](https://pypi.org/project/zorvex-api/) 会一起安装。需要 Python 3.12 及以上版本，以及用于本地
+PostgreSQL 的 Docker 或 Podman。
 
-## Quickstart
+## 快速开始
 
 ```bash
 zorvex new ./my-agent -t react-agent
@@ -22,9 +21,9 @@ uv sync
 uv run zorvex dev
 ```
 
-`zorvex dev` starts PostgreSQL in a container when it is not running yet, then serves the project's graphs on
-<http://127.0.0.1:2026>, reloading on code changes. The API reference is at <http://127.0.0.1:2026/docs>. The first
-run creates `.env` from `.env.example`: set `OPENAI_API_KEY` there, or your model provider's key, and start it again.
+`zorvex dev` 会在 PostgreSQL 未运行时用容器启动它，然后在 <http://127.0.0.1:2026> 提供项目中的图，代码改动后自动
+重载。API 文档位于 <http://127.0.0.1:2026/docs>。首次运行会从 `.env.example` 生成 `.env`：在其中填写
+`OPENAI_API_KEY` 或你所用模型服务商的密钥，然后重新启动。
 
 ```python
 from langgraph_sdk import get_client
@@ -33,54 +32,51 @@ client = get_client(url="http://127.0.0.1:2026")
 thread = await client.threads.create()
 async for part in client.runs.stream(
     thread["thread_id"],
-    "my_agent",  # the graph's name in zorvex.json
-    input={"messages": [{"role": "user", "content": "What is 12.5 times 4, plus 7?"}]},
+    "my_agent",  # zorvex.json 中图的名字
+    input={"messages": [{"role": "user", "content": "12.5 乘以 4 再加 7 等于多少？"}]},
     stream_mode="updates",
 ):
     print(part.event, part.data)
 ```
 
-## Commands
+## 命令
 
-| Command | What it does |
+| 命令 | 作用 |
 |---|---|
-| `zorvex new [PATH]` | Creates a project from a template (`-t simple-chatbot` or `-t react-agent`) |
-| `zorvex dev` | Runs the development server with reload, starting PostgreSQL if needed |
-| `zorvex serve` | Runs the production server, as a container's command |
-| `zorvex up [SERVICES]` | Builds and starts PostgreSQL, Redis and the server with Docker or Podman Compose |
-| `zorvex down` | Stops them (`-v` also removes their volumes) |
-| `zorvex validate` | Checks `zorvex.json` |
-| `zorvex db upgrade \| downgrade \| current \| history` | Database migrations |
+| `zorvex new [PATH]` | 从模板创建项目（`-t simple-chatbot` 或 `-t react-agent`） |
+| `zorvex dev` | 运行带自动重载的开发服务器，必要时启动 PostgreSQL |
+| `zorvex serve` | 运行生产服务器，作为容器的启动命令 |
+| `zorvex up [SERVICES]` | 用 Docker 或 Podman Compose 构建并启动 PostgreSQL、Redis 和服务器 |
+| `zorvex down` | 停止它们（`-v` 同时删除数据卷） |
+| `zorvex validate` | 检查 `zorvex.json` |
+| `zorvex db upgrade \| downgrade \| current \| history` | 数据库迁移 |
 
-`zorvex <command> --help` lists each command's options.
+`zorvex <command> --help` 列出各命令的选项。
 
-**The project.** Every command but `new` works on a project: the `zorvex.json` in the current directory, or the one
-`-c/--config` or `ZORVEX_CONFIG` names. Its environment is the file `-e/--env-file` names, else zorvex.json's `env` (a
-file relative to it, or the variables themselves), else the `.env` beside zorvex.json, which `dev` and `up` create
-from `.env.example` when missing. Variables already set in the shell keep their values. So `zorvex db` reaches the
-database `zorvex dev` uses. `up` and `down` take no `-e`.
+**项目。** 除 `new` 外，所有命令都作用于一个项目：当前目录下的 `zorvex.json`，或由 `-c/--config`、
+`ZORVEX_CONFIG` 指定的文件。环境变量依次取自：`-e/--env-file` 指定的文件；否则 zorvex.json 的 `env`（相对于它的
+文件，或直接写出的变量）；否则 zorvex.json 旁边的 `.env`，缺失时 `dev` 和 `up` 会从 `.env.example` 生成。shell 中
+已设置的变量保持原值，因此 `zorvex db` 连接的就是 `zorvex dev` 使用的数据库。`up` 和 `down` 不接受 `-e`。
 
-**`dev` and `serve`.**
+**`dev` 与 `serve`。**
 
-- `--host`, `--port`: `127.0.0.1` and `2026` for `dev`; `0.0.0.0` and `PORT`, else `2026`, for `serve`.
-- `--no-reload` (`dev`): no restart on code changes.
-- `--debug [HOST:]PORT` (`dev`): runs the server under debugpy (`pip install 'zorvex-cli[debug]'`) and waits for a
-  debugger to attach. The host is 127.0.0.1 unless given; any other exposes the unauthenticated debugger.
-- `--no-db-check`, `-f/--file` (`dev`): leave PostgreSQL alone, or start it from another Compose file.
-- Any other argument goes to uvicorn, after `--` when it looks like one of zorvex's own:
-  `zorvex dev --ssl-certfile cert.pem --ssl-keyfile key.pem`.
+- `--host`、`--port`：`dev` 默认 `127.0.0.1` 和 `2026`；`serve` 默认 `0.0.0.0` 和 `PORT`，未设置时为 `2026`。
+- `--no-reload`（`dev`）：代码改动后不重启。
+- `--debug [HOST:]PORT`（`dev`）：在 debugpy 下运行服务器（`pip install 'zorvex-cli[debug]'`），并等待调试器
+  连接。未指定主机时为 127.0.0.1；指定其他主机会暴露无鉴权的调试器。
+- `--no-db-check`、`-f/--file`（`dev`）：不启动 PostgreSQL，或用另一个 Compose 文件启动它。
+- 其余参数传给 uvicorn；与 zorvex 自身选项同名的参数需放在 `--` 之后：
+  `zorvex dev --ssl-certfile cert.pem --ssl-keyfile key.pem`。
 
-**Containers.** `dev`, `up` and `down` run Compose with Docker or Podman: `ZORVEX_CONTAINER_RUNTIME=docker` or
-`podman` chooses; unset, it is Docker when its daemon runs, else Podman, else Docker. A runtime that is not running is
-started with the platform's usual command (`docker desktop start`, `open -a Docker`, `podman machine start`, ...),
-which Zorvex shows when it fails. The Compose file is the `docker-compose.yml` beside zorvex.json, or the one `-f`
-names; `dev` and `up` create it, the `Dockerfile` and a `.dockerignore` where missing. Its PostgreSQL is the one the
-server connects to by default, so a new project needs no settings; `POSTGRES_PORT` moves its host port, with
-`DATABASE_URI` to match.
+**容器。** `dev`、`up` 和 `down` 通过 Docker 或 Podman 运行 Compose：用 `ZORVEX_CONTAINER_RUNTIME=docker` 或
+`podman` 指定；未设置时，Docker 守护进程在运行则用 Docker，否则用 Podman，都没有则用 Docker。未运行的容器运行时会
+用平台的常用命令启动（`docker desktop start`、`open -a Docker`、`podman machine start` 等），失败时 Zorvex 会显示
+该命令。Compose 文件是 zorvex.json 旁边的 `docker-compose.yml`，或 `-f` 指定的文件；缺失时 `dev` 和 `up` 会创建它，
+连同 `Dockerfile` 和 `.dockerignore`。其中的 PostgreSQL 就是服务器默认连接的数据库，新项目无需任何设置；
+`POSTGRES_PORT` 可修改其主机端口，`DATABASE_URI` 需随之修改。
 
-## Learn more
+## 了解更多
 
-Configuration, deployment and API compatibility are covered in the
-[Zorvex README](https://github.com/opendesign-os/zorvex#readme).
+配置、部署和 API 兼容性见 [Zorvex README](https://github.com/opendesign-os/zorvex#readme)。
 
-Licensed under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0).
+基于 [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0) 许可发布。

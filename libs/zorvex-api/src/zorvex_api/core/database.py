@@ -6,13 +6,15 @@ work as in libpq. Prepared statements are off, so PgBouncer in transaction mode 
 """
 
 import asyncio
+import time
 from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from typing import cast
 
 import structlog
-from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
-from langgraph.store.base import TTLConfig
+from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.checkpoint.serde.encrypted import EncryptedSerializer
+from langgraph.store.base import BaseStore, TTLConfig
 from langgraph.store.postgres.aio import AsyncPostgresStore
 from langgraph.store.postgres.base import PostgresIndexConfig
 from psycopg import AsyncConnection
@@ -20,8 +22,12 @@ from psycopg.rows import DictRow, dict_row
 from psycopg_pool import AsyncConnectionPool
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
-from zorvex_api.config import load_config
+from zorvex_api.config import CheckpointerConfig, StoreConfig, load_config
+from zorvex_api.core import encryption
+from zorvex_api.core.checkpointer import PostgresSaver
+from zorvex_api.core.encryption import Cipher
 from zorvex_api.settings import settings
+from zorvex_api.utils.loader import open_object
 
 # The pool LangGraph's checkpointer and store share: dict rows, as LangGraph reads them.
 Pool = AsyncConnectionPool[AsyncConnection[DictRow]]
@@ -48,10 +54,15 @@ async def schema_lock() -> AsyncGenerator[None]:
     The advisory lock belongs to the connection's open transaction, so PgBouncer in transaction mode keeps
     it, and is keyed on the schema the search_path selects, so servers on other schemas do not wait.
     A waiter polls rather than blocks: a blocked statement holds a snapshot, which LangGraph's
-    CREATE INDEX CONCURRENTLY, run by the lock's holder, would wait on for good.
+    CREATE INDEX CONCURRENTLY, run by the lock's holder, would wait on for good. It gives up
+    after STARTUP_TIMEOUT_SECONDS.
     """
+    timeout = settings.app.STARTUP_TIMEOUT_SECONDS
+    deadline = time.monotonic() + timeout
     async with await _connect() as conn:
         while not await _try_schema_lock(conn):
+            if time.monotonic() >= deadline:
+                raise RuntimeError(f"Another instance kept the database schema locked for {timeout:g}s")
             await conn.rollback()
             await asyncio.sleep(_SCHEMA_LOCK_POLL_SECONDS)
         yield
@@ -64,15 +75,18 @@ async def _try_schema_lock(conn: AsyncConnection) -> bool:
 
 
 class DatabaseManager:
-    """Manages database connections and LangGraph persistence components"""
+    """The engine of Zorvex's tables, and LangGraph's checkpointer and store.
+
+    Both are the built-in Postgres ones, sharing one pool, unless zorvex.json names
+    the project's own (``checkpointer.path``, ``store.path``).
+    """
 
     def __init__(self) -> None:
         self.engine: AsyncEngine | None = None
-
-        # Shared pool for LangGraph components (Checkpointer + Store)
         self.lg_pool: Pool | None = None
-        self._checkpointer: AsyncPostgresSaver | None = None
-        self._store: AsyncPostgresStore | None = None
+        self._checkpointer: BaseCheckpointSaver | None = None
+        self._store: BaseStore | None = None
+        self._stack = AsyncExitStack()
 
     async def initialize(self) -> None:
         """Initialize database connections and LangGraph components"""
@@ -98,86 +112,93 @@ class DatabaseManager:
         self.engine = create_async_engine(
             "postgresql+psycopg://",
             async_creator=_connect,
-            pool_size=settings.pool.SQLALCHEMY_POOL_SIZE,
-            max_overflow=settings.pool.SQLALCHEMY_MAX_OVERFLOW,
+            pool_size=settings.db.DATABASE_POOL_SIZE,
+            max_overflow=0,
             pool_pre_ping=True,
-            echo=settings.db.DB_ECHO_LOG,
         )
-
-        lg_max = settings.pool.LANGGRAPH_POSTGRES_POOL_MAX_SIZE
-        lg_kwargs = {"autocommit": True, "prepare_threshold": None, "row_factory": dict_row}
 
         # Opened explicitly: a pool opened in its constructor warns.
         pool = Pool(
             conninfo=settings.db.DATABASE_URI,
-            min_size=settings.pool.LANGGRAPH_CHECKPOINTER_POSTGRES_POOL_MIN_SIZE,
-            max_size=lg_max,
+            min_size=1,
+            max_size=settings.db.DATABASE_POOL_SIZE,
             open=False,
-            kwargs=lg_kwargs,
+            kwargs={"autocommit": True, "prepare_threshold": None, "row_factory": dict_row},
             connection_class=AsyncConnection[DictRow],
             check=Pool.check_connection,
         )
         await pool.open()
         self.lg_pool = pool
+        config = load_config()
+        if config.encryption:
+            cipher = await open_object(self._stack, config.encryption.path, Cipher, module_name="zorvex_encryption")
+            encryption.use(cipher)
+            self._stack.callback(encryption.use, None)
+            logger.info("Encrypting data at rest", cipher=config.encryption.path)
+        self._checkpointer = await self._open_checkpointer(config.checkpointer, pool)
+        self._store = await self._open_store(config.store, pool)
+        logger.info("Database and LangGraph components initialized")
 
-        # The checkpointer and store share the pool instead of opening their own.
-        logger.info(f"Initializing LangGraph components with shared pool (max {lg_max} conns)...")
+    async def _open_checkpointer(self, config: CheckpointerConfig, pool: Pool) -> BaseCheckpointSaver:
+        if config.path:
+            saver = await open_object(self._stack, config.path, BaseCheckpointSaver, module_name="zorvex_checkpointer")
+            logger.info("Using the project's checkpointer", path=config.path)
+        else:
+            saver = PostgresSaver(conn=pool, serde=config.serde.serializer())
+            await saver.setup()
+        if cipher := encryption.cipher():
+            saver.serde = EncryptedSerializer(cipher, saver.serde)
+        return saver
 
-        self._checkpointer = AsyncPostgresSaver(conn=pool, serde=load_config().checkpointer.serde.serializer())
-        await self._checkpointer.setup()  # Ensure tables exist
-
-        store_config = load_config().store
-        index_config = (
-            cast(PostgresIndexConfig, store_config.index.model_dump(exclude_none=True)) if store_config.index else None
-        )
+    async def _open_store(self, config: StoreConfig, pool: Pool) -> BaseStore:
+        if config.path:
+            store = await open_object(self._stack, config.path, BaseStore, module_name="zorvex_store")
+            logger.info("Using the project's store", path=config.path)
+            return store
+        index = cast(PostgresIndexConfig, config.index.model_dump(exclude_none=True)) if config.index else None
         # Without a ttl config LangGraph neither hides nor deletes expired items, so the ttl
         # a put sets would never apply: TTL support is always on, tunable via store.ttl.
-        ttl_config: TTLConfig = {**_STORE_TTL_DEFAULTS, **(store_config.ttl or {})}
-
-        self._store = AsyncPostgresStore(conn=pool, index=index_config, ttl=ttl_config)
-        await self._store.setup()  # Ensure tables exist
-        await self._store.start_ttl_sweeper()
-
-        if index_config:
-            embed_model = index_config.get("embed", "unknown")
-            logger.info(f"Semantic store enabled with embeddings: {embed_model}")
-
-        logger.info("✅ Database and LangGraph components initialized")
+        ttl: TTLConfig = {**_STORE_TTL_DEFAULTS, **(config.ttl or {})}
+        store = AsyncPostgresStore(conn=pool, index=index, ttl=ttl)
+        await store.setup()
+        await store.start_ttl_sweeper()
+        self._stack.push_async_callback(store.stop_ttl_sweeper, timeout=5)
+        if index:
+            logger.info("Semantic store enabled", embed=index.get("embed"))
+        return store
 
     async def close(self) -> None:
-        """Close database connections"""
-        engine, pool, store = self.engine, self.lg_pool, self._store
+        """Close the project's components, the engine and the pool."""
+        engine, pool, stack = self.engine, self.lg_pool, self._stack
         # Cleared up front so a failed close cannot leave initialize() short-circuiting on a stale engine.
         self.engine = None
         self.lg_pool = None
         self._checkpointer = None
         self._store = None
-
+        self._stack = AsyncExitStack()
         try:
-            if store:
-                await store.stop_ttl_sweeper(timeout=5)
+            await stack.aclose()
             if engine:
                 await engine.dispose()
         finally:
             if pool:
                 await pool.close()
+        logger.info("Database connections closed")
 
-        logger.info("✅ Database connections closed")
-
-    def get_checkpointer(self) -> AsyncPostgresSaver:
-        """Return the live AsyncPostgresSaver instance."""
+    def get_checkpointer(self) -> BaseCheckpointSaver:
+        """The checkpointer every graph saves its threads with."""
         if self._checkpointer is None:
             raise RuntimeError("Database not initialized")
         return self._checkpointer
 
-    def get_store(self) -> AsyncPostgresStore:
-        """Return the live AsyncPostgresStore instance."""
+    def get_store(self) -> BaseStore:
+        """The store graphs and the Store API share."""
         if self._store is None:
             raise RuntimeError("Database not initialized")
         return self._store
 
     def get_pool(self) -> Pool:
-        """The pool LangGraph's checkpointer and store share."""
+        """The pool of the built-in checkpointer and store."""
         if self.lg_pool is None:
             raise RuntimeError("Database not initialized")
         return self.lg_pool

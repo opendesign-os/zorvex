@@ -11,10 +11,12 @@ from sse_starlette.sse import SendTimeoutError
 from starlette.types import Receive, Scope, Send
 
 from zorvex_api.core.serializers import to_jsonable
-from zorvex_api.settings import settings
 
 logger = structlog.getLogger(__name__)
 
+# Seconds between keepalives on a quiet stream or wait, as the Agent Server sends them, so idle
+# proxies keep the connection open.
+HEARTBEAT_SECONDS = 5
 # The keepalive comment, ": heartbeat", as the Agent Server sends it; one event serves every tick.
 _HEARTBEAT = ServerSentEvent(comment="heartbeat")
 # A client that stops reading but keeps its connection would hold a send, and the stream, for good.
@@ -81,7 +83,7 @@ def response(
     """
     return _Stream(
         body,
-        ping=settings.app.sse_ping_interval_secs,
+        ping=HEARTBEAT_SECONDS,
         ping_message_factory=lambda: _HEARTBEAT,
         send_timeout=_SEND_TIMEOUT_SECS,
         client_close_handler_callable=close_handler,

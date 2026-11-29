@@ -28,6 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqlalchemy.types import TypeDecorator
 
+from zorvex_api.core import encryption
 from zorvex_api.models.enums import PruneStrategy
 
 _logger = structlog.getLogger(__name__)
@@ -78,6 +79,21 @@ class JsonbSafe(TypeDecorator):
 
     def process_bind_param(self, value: Any, dialect: Dialect) -> Any:
         return _strip_null_bytes(value)
+
+
+class Sealed(JsonbSafe):
+    """JsonbSafe stored sealed while encryption is on (core.encryption); reads take sealed and plain values alike.
+
+    For content the server never queries inside: a sealed value matches no filter.
+    """
+
+    cache_ok = True
+
+    def process_bind_param(self, value: Any, dialect: Dialect) -> Any:
+        return encryption.seal(super().process_bind_param(value, dialect))
+
+    def process_result_value(self, value: Any, dialect: Dialect) -> Any:
+        return encryption.unseal(value)
 
 
 class Base(DeclarativeBase):
@@ -136,8 +152,8 @@ class Thread(Base):
     # run config, without the run's own configurable (services/run_preparation.py).
     config: Mapped[dict] = mapped_column(JsonbSafe, server_default=text("'{}'::jsonb"))
     # The state its last run or state update left: what thread reads show and value searches match.
-    values: Mapped[dict] = mapped_column(JsonbSafe, server_default=text("'{}'::jsonb"))
-    interrupts: Mapped[dict] = mapped_column(JsonbSafe, server_default=text("'{}'::jsonb"))
+    values: Mapped[dict] = mapped_column(Sealed, server_default=text("'{}'::jsonb"))
+    interrupts: Mapped[dict] = mapped_column(Sealed, server_default=text("'{}'::jsonb"))
     user_id: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), server_default=text("now()"))
     updated_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), server_default=text("now()"))
@@ -162,7 +178,7 @@ class Run(Base):
     status: Mapped[str] = mapped_column(Text, server_default=text("'pending'"))
     # The error event a failed, timed-out or abandoned run ended with ({"error", "message"}):
     # what a wait or join answers once the run's events have expired.
-    error: Mapped[dict | None] = mapped_column(JsonbSafe)
+    error: Mapped[dict | None] = mapped_column(Sealed)
     user_id: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), server_default=text("now()"))
     updated_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), server_default=text("now()"))
@@ -171,7 +187,7 @@ class Run(Base):
 
     # The run as requested: the serialized RunJob (input, config, context, stream and
     # interrupt options, webhook, metadata). The only copy; workers rebuild the job from it.
-    execution_params: Mapped[dict] = mapped_column(JsonbSafe, nullable=False)
+    execution_params: Mapped[dict] = mapped_column(Sealed, nullable=False)
 
     # Lease-based crash recovery: tracks which worker owns a run and
     # when the lease expires. A background reaper re-enqueues runs
@@ -180,6 +196,7 @@ class Run(Base):
     lease_expires_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
     # Times the lease reaper put the run back after its worker stopped renewing the lease.
     retries: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    attempts: Mapped[int] = mapped_column(Integer, server_default=text("0"))
     # A cancel, recorded where the run's worker finds it: "interrupt", or "rollback" to
     # delete the run and its checkpoints; and why the run was cancelled.
     cancel_action: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -210,7 +227,7 @@ class Cron(Base):
     # IANA zone the schedule is evaluated in; NULL means UTC.
     timezone: Mapped[str | None] = mapped_column(Text, nullable=True)
     # The run each firing creates (input, config, context, stream and durability options).
-    payload: Mapped[dict] = mapped_column(JsonbSafe, server_default=text("'{}'::jsonb"))
+    payload: Mapped[dict] = mapped_column(Sealed, server_default=text("'{}'::jsonb"))
     metadata_dict: Mapped[dict] = mapped_column(JsonbSafe, server_default=text("'{}'::jsonb"), name="metadata")
     on_run_completed: Mapped[str | None] = mapped_column(Text, nullable=True)
     enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("true"), nullable=False)

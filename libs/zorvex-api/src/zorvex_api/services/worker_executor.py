@@ -21,7 +21,7 @@ import structlog
 from redis import RedisError
 from sqlalchemy import ColumnElement, func, select, update
 
-from zorvex_api.core.active_runs import active_runs, explicit_run_cancellations
+from zorvex_api.core.active_runs import active_runs, explicit_run_cancellations, run_controls
 from zorvex_api.core.orm import Run as RunORM
 from zorvex_api.core.orm import get_session_maker
 from zorvex_api.core.redis_manager import redis_manager
@@ -49,6 +49,8 @@ logger = structlog.getLogger(__name__)
 
 # How often a wait re-checks a run that may have ended without a done message.
 _DONE_RECHECK_SECONDS = 5.0
+# How long a worker waits before polling Postgres when Redis fails it.
+_POSTGRES_POLL_SECONDS = 5
 
 
 async def _cleanup_cancelled_execution(run_id: str, execution_task: asyncio.Task[None]) -> None:
@@ -153,6 +155,9 @@ class WorkerExecutor(BaseExecutor):
     async def start(self) -> None:
         self._running = True
         count = settings.worker.WORKER_COUNT
+        if not count:
+            logger.info("Serving the API only (WORKER_COUNT=0): workers of other instances run the runs it queues")
+            return
         for idx in range(count):
             name = f"{self._instance_id}-worker-{idx}"
             task = asyncio.create_task(self._worker_loop(name))
@@ -168,26 +173,31 @@ class WorkerExecutor(BaseExecutor):
         )
 
     async def stop(self) -> None:
-        self._running = False
-        drain_timeout = settings.worker.WORKER_DRAIN_TIMEOUT
+        """Stop taking runs and hand the in-flight ones to other instances.
 
-        # Wait for in-flight job tasks to finish
-        drained: list[str] = []
+        Each run stops at its next step boundary, its progress checkpointed; one still mid-step
+        when WORKER_DRAIN_TIMEOUT passes is cancelled. Either goes back to the queue, and the
+        worker that claims it next continues from its last checkpoint.
+        """
+        self._running = False
+        for control in run_controls.values():
+            control.request_drain()
+        in_flight = list(self._job_tasks.values())
+
         if self._job_tasks:
             logger.info("Draining in-flight jobs", count=len(self._job_tasks))
-            _, pending = await asyncio.wait(set(self._job_tasks), timeout=drain_timeout)
+            _, pending = await asyncio.wait(set(self._job_tasks), timeout=settings.worker.WORKER_DRAIN_TIMEOUT)
             if pending:
-                # Requeue drain survivors instead of finalizing work that a
-                # plain crash would recover.
-                drained = [
+                _shutdown_cancellations.update(
                     run_id
                     for task, run_id in self._job_tasks.items()
                     if task in pending and run_id not in explicit_run_cancellations
-                ]
-                _shutdown_cancellations.update(drained)
+                )
                 for task in pending:
                     task.cancel()
                 await asyncio.gather(*pending, return_exceptions=True)
+        # Runs that ended meanwhile are terminal, which the requeue leaves alone.
+        drained = [run_id for run_id in in_flight if run_id not in explicit_run_cancellations]
 
         # Cancel worker loops before the requeue push: a loop still blocked on
         # the queue would steal the handed-off jobs back onto this dying instance.
@@ -322,10 +332,10 @@ class WorkerExecutor(BaseExecutor):
         """The queue's head and its score. Any Redis error, timeout included, falls back to Postgres:
         the block may have popped a run whose reply never arrived."""
         try:
-            return await job_queue.pop(settings.worker.QUEUE_WAIT_SECONDS)
+            return await job_queue.pop()
         except RedisError as exc:
             logger.warning("Redis queue pop failed, falling back to Postgres poll", error=str(exc))
-            await asyncio.sleep(settings.worker.POSTGRES_POLL_INTERVAL_SECONDS)
+            await asyncio.sleep(_POSTGRES_POLL_SECONDS)
             return await self._poll_postgres()
 
     async def _execute_with_lease(self, run_id: str, worker_name: str) -> None:
@@ -484,9 +494,9 @@ async def _wake(thread_id: str) -> None:
 
 
 async def _requeue_drained_runs(run_ids: list[str]) -> None:
-    """Hand runs cancelled at the drain deadline back to the queue.
+    """Hand the runs in flight at shutdown back to the queue.
 
-    Rows still 'running' were mid-execution with finalize skipped; rows still
+    Rows still 'running' were drained or cancelled with finalize skipped; rows still
     'pending' were dequeued but never claimed. Both must reach another instance.
     """
     maker = get_session_maker()

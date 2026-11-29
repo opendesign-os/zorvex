@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from typing import Any, cast
 from uuid import uuid4
 
-from fastapi import APIRouter, Header, HTTPException, Query, Response
+from fastapi import APIRouter, Header, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
 from langchain_core.runnables import RunnableConfig
 from langgraph.pregel import Pregel
@@ -16,10 +16,11 @@ from sqlalchemy import ColumnElement
 from sqlalchemy.ext.asyncio import AsyncSession
 from sse_starlette import EventSourceResponse
 
-from zorvex_api.core import search, sse
+from zorvex_api.core import encryption, search, sse
 from zorvex_api.core.auth import auth_dependency
 from zorvex_api.core.auth_filters import build_metadata_filter
 from zorvex_api.core.authorization import Authorization, Authorize
+from zorvex_api.core.checkpointer import Measured
 from zorvex_api.core.database import db_manager
 from zorvex_api.core.orm import SessionDep, get_session_maker
 from zorvex_api.core.orm import Thread as ThreadORM
@@ -40,7 +41,7 @@ from zorvex_api.models import (
 )
 from zorvex_api.models.errors import BAD_REQUEST, CONFLICT, NOT_FOUND, SSE_RESPONSE, AgentProtocolError
 from zorvex_api.models.threads import ThreadCountRequest, ThreadStorage, ThreadTTLInfo
-from zorvex_api.services import checkpoints, thread_stream
+from zorvex_api.services import thread_stream
 from zorvex_api.services.langgraph_service import get_langgraph_service
 from zorvex_api.services.ownership import owned_thread, visible_threads
 from zorvex_api.services.thread_service import ThreadService
@@ -62,6 +63,8 @@ def _search_conditions(
     if request.metadata:
         conditions.append(ThreadORM.metadata_dict.op("@>")(request.metadata))
     if request.values:
+        if encryption.cipher():
+            raise HTTPException(422, "Thread values are encrypted at rest: they cannot be searched")
         conditions.append(ThreadORM.values.op("@>")(request.values))
     excluded = request.exclude_metadata
     for metadata in [excluded] if isinstance(excluded, dict) else excluded or []:
@@ -175,6 +178,7 @@ async def _thread_graph(
 async def stream_thread(
     thread_id: str,
     session: SessionDep,
+    request: Request,
     last_event_id: str | None = Header(None, alias="Last-Event-ID"),
     stream_modes: list[str] = Query(
         [],
@@ -198,25 +202,31 @@ async def stream_thread(
     await owned_thread(session, thread_id, user, filters=filters)
     await session.commit()
     events = thread_stream.join(thread_id, user, frozenset(modes), last_event_id)
+    # A client reconnects to Location as it is, so it keeps the request's query.
+    query = f"?{request.url.query}" if request.url.query else ""
     return sse.response(
         events,
-        headers={"Location": f"/threads/{thread_id}/stream", "Content-Location": f"/threads/{thread_id}"},
+        headers={"Location": f"/threads/{thread_id}/stream{query}", "Content-Location": f"/threads/{thread_id}"},
     )
+
+
+_SELECT_DOC = "Fields of the state to return; `values.<key>` returns only that key of the values."
 
 
 @router.get("/threads/{thread_id}/state", response_model=ThreadState, responses={**NOT_FOUND})
 async def get_thread_state(
     thread_id: str,
     subgraphs: bool = Query(False, description="Include states from subgraphs"),
+    select: list[str] | None = Query(None, description=_SELECT_DOC),
     authorize: Authorization = Authorize("threads", "read"),
-) -> ThreadState:
+) -> ThreadState | JSONResponse:
     """Get the current state of a thread.
 
     Returns the latest checkpoint's values, pending next nodes, interrupt
     data, and metadata. A thread no run has bound to a graph yet has an
     empty state.
     """
-    return await _state(authorize, thread_id, None, subgraphs)
+    return _projected(await _state(authorize, thread_id, None, subgraphs), select)
 
 
 @router.post(
@@ -254,10 +264,11 @@ async def get_thread_state_at_checkpoint(
     thread_id: str,
     checkpoint_id: str,
     subgraphs: bool = Query(False, description="Include states from subgraphs"),
+    select: list[str] | None = Query(None, description=_SELECT_DOC),
     authorize: Authorization = Authorize("threads", "read"),
-) -> ThreadState:
+) -> ThreadState | JSONResponse:
     """Get the thread state at a specific checkpoint. 404 when the checkpoint does not exist."""
-    return await _state(authorize, thread_id, {"checkpoint_id": checkpoint_id}, subgraphs)
+    return _projected(await _state(authorize, thread_id, {"checkpoint_id": checkpoint_id}, subgraphs), select)
 
 
 async def _state(authorize: Authorization, thread_id: str, at: dict[str, Any] | None, subgraphs: bool) -> ThreadState:
@@ -280,12 +291,16 @@ async def get_thread_state_at_checkpoint_post(
     thread_id: str,
     request: ThreadCheckpointPostRequest,
     authorize: Authorization = Authorize("threads", "read"),
-) -> ThreadState:
+) -> ThreadState | JSONResponse:
     """Get the thread state at the checkpoint the body names (what the SDK sends); its latest without an id."""
     named = request.checkpoint.model_dump(include={"checkpoint_id", "checkpoint_ns", "checkpoint_map"})
-    return await _state(
-        authorize, thread_id, {key: value for key, value in named.items() if value}, bool(request.subgraphs)
-    )
+    at = {key: value for key, value in named.items() if value}
+    return _projected(await _state(authorize, thread_id, at, bool(request.subgraphs)), request.select)
+
+
+def _projected(state: ThreadState, select: list[str] | None) -> ThreadState | JSONResponse:
+    """The state with only the *select* fields, or whole without them."""
+    return JSONResponse(_selected([state], select)[0]) if select else state
 
 
 _STATE_FIELDS = frozenset(ThreadState.model_fields)
@@ -382,7 +397,10 @@ async def get_thread_storage(
     """The bytes the thread's history takes: its checkpoints, channel values and pending writes."""
     user = authorize.user
     await ThreadService(session, user).get(authorize, thread_id)
-    return ThreadStorage.model_validate(await checkpoints.storage(thread_id))
+    saver = db_manager.get_checkpointer()
+    if not isinstance(saver, Measured):
+        raise HTTPException(501, "The checkpointer does not report storage")
+    return ThreadStorage.model_validate(await saver.astorage(thread_id))
 
 
 @router.delete(
@@ -459,7 +477,7 @@ async def copy_thread(
     # Checkpoints first: until the thread row commits they belong to no visible thread,
     # so a failed copy leaves nothing behind instead of a thread with no history.
     target_id = str(uuid4())
-    await checkpoints.copy(thread_id, target_id)
+    await db_manager.get_checkpointer().acopy_thread(thread_id, target_id)
 
     now = datetime.now(UTC)
     target = ThreadORM(

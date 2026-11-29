@@ -4,37 +4,40 @@
 [![CI](https://github.com/opendesign-os/zorvex/actions/workflows/ci.yml/badge.svg)](https://github.com/opendesign-os/zorvex/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](https://www.apache.org/licenses/LICENSE-2.0)
 
-Zorvex is a self-hosted server for [LangGraph](https://github.com/langchain-ai/langgraph) agents. It serves the
-same HTTP API as the LangSmith Deployment Agent Server, so the LangGraph SDKs, and the clients built on them, work
-against it unchanged: on your own PostgreSQL, with no license key.
+Zorvex 是 [LangGraph](https://github.com/langchain-ai/langgraph) 智能体的自托管服务器。它提供与 LangSmith Agent
+Server 相同的 HTTP API，LangGraph SDK 以及基于它构建的客户端无需改动即可接入；数据存放在你自己的 PostgreSQL 中，
+不需要许可证密钥。
 
-- **The Agent Server API**: assistants and their versions, threads with their state and history, background,
-  streamed and awaited runs, crons and the store, as `langgraph-api` 0.18 serves them.
-- **Streaming**: the SDK's stream modes over SSE, resumable streams (`stream_resumable`, `Last-Event-ID`), the
-  thread stream, and the Agent Protocol v2 event stream over SSE and WebSocket.
-- **Human in the loop**: interrupts, resuming with a `Command`, state updates, runs from any checkpoint.
-- **Interop**: the deployment's assistants as an MCP server (`/mcp`) and as A2A agents (`/a2a/{assistant_id}`).
-- **Operations**: custom auth, custom routes, webhooks, thread and store TTLs, semantic store search (pgvector), run
-  priority, OpenTelemetry tracing and Prometheus metrics.
-- **Scaling out**: with Redis, runs go to workers, and a worker that dies has its runs picked up again.
+- **Agent Server API**：assistant 及其版本，thread 及其状态与历史，后台、流式、阻塞等待三种 run，cron 与 store，
+  行为与 `langgraph-api` 0.19 一致。
+- **流式输出**：通过 SSE 提供 SDK 的全部流模式（含 `tools` 与 `lifecycle`）；可续流（`stream_resumable`、
+  `Last-Event-ID`、`checkpoint_id`）；可只看某一段对话（`namespace`）；thread 流；以及基于 SSE 和 WebSocket 的
+  Agent Protocol v2 事件流。
+- **人机协作**：interrupt，用 `Command` 恢复（`strict_resume` 会拒绝回答已不在等待的 interrupt），修改状态，
+  从任意 checkpoint 发起 run。
+- **互操作**：把部署内的 assistant 作为 MCP 服务器（`/mcp`）和 A2A 智能体（`/a2a/{assistant_id}`）对外提供。
+- **运维能力**：自定义鉴权、自定义路由、webhook、thread 与 store 的 TTL、store 语义检索（pgvector）、run 优先级、
+  静态数据加密、自带 checkpointer 与 store、OpenTelemetry 链路追踪和 Prometheus 指标。
+- **横向扩展**：配置 Redis 后，run 交给 worker 执行，worker 可与 API 分开部署。正在停止的 worker 会在 step 边界
+  把 run 交给其他 worker，异常退出的 worker 上的 run 会被重新领取；两种情况都从最近的 checkpoint 继续执行。
 
-## Quickstart
+## 快速开始
 
-You need Python 3.12 or later, and Docker or Podman for the local PostgreSQL.
+需要 Python 3.12 及以上版本，以及用于本地 PostgreSQL 的 Docker 或 Podman。
 
 ```bash
-uv tool install zorvex-cli            # or: pip install zorvex-cli
+uv tool install zorvex-cli            # 或：pip install zorvex-cli
 zorvex new ./my-agent -t react-agent
 cd my-agent
 uv sync
 uv run zorvex dev
 ```
 
-`zorvex dev` starts PostgreSQL in a container when it is not running yet, then serves the project's graphs on
-<http://127.0.0.1:2026>, reloading on code changes. The API reference is at <http://127.0.0.1:2026/docs>. The first
-run creates `.env` from `.env.example`: set `OPENAI_API_KEY` there, or your model provider's key.
+`zorvex dev` 会在 PostgreSQL 未运行时用容器启动它，然后在 <http://127.0.0.1:2026> 提供项目中的图，代码改动后自动
+重载。API 文档位于 <http://127.0.0.1:2026/docs>。首次运行会从 `.env.example` 生成 `.env`，在其中填写
+`OPENAI_API_KEY` 或你所用模型服务商的密钥。
 
-Talk to it with the LangGraph SDK (`pip install langgraph-sdk`):
+用 LangGraph SDK 调用（`pip install langgraph-sdk`）：
 
 ```python
 import asyncio
@@ -47,8 +50,8 @@ async def main() -> None:
     thread = await client.threads.create()
     async for part in client.runs.stream(
         thread["thread_id"],
-        "my_agent",  # the graph's name in zorvex.json
-        input={"messages": [{"role": "user", "content": "What is 12.5 times 4, plus 7?"}]},
+        "my_agent",  # zorvex.json 中图的名字
+        input={"messages": [{"role": "user", "content": "12.5 乘以 4 再加 7 等于多少？"}]},
         stream_mode="updates",
     ):
         print(part.event, part.data)
@@ -57,15 +60,15 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
-## The `zorvex` command
+## `zorvex` 命令
 
-`zorvex new`, `dev`, `serve`, `up`, `down`, `validate` and `db`: what each does, and its options, are in the
-[zorvex-cli README](libs/zorvex-cli/README.md); `zorvex <command> --help` lists them too.
+`zorvex new`、`dev`、`serve`、`up`、`down`、`validate` 和 `db` 各自的用途与选项见
+[zorvex-cli README](libs/zorvex-cli/README.md)，也可以用 `zorvex <command> --help` 查看。
 
-## Configuration
+## 配置
 
-A project is described by its `zorvex.json`. It takes the runtime keys of LangGraph's `langgraph.json`, not its
-image-build keys such as `python_version` or `dockerfile_lines`:
+项目由 `zorvex.json` 描述。它采用 LangGraph `langgraph.json` 中与运行相关的键，不包含 `python_version`、
+`dockerfile_lines` 这类构建镜像用的键：
 
 ```json
 {
@@ -81,92 +84,102 @@ image-build keys such as `python_version` or `dockerfile_lines`:
 }
 ```
 
-| Key | What it sets |
+| 键 | 作用 |
 |---|---|
-| `graphs` | Each graph's name and `file.py:variable`: a compiled graph, or a factory that builds one |
-| `dependencies` | Directories put on `sys.path` before the graphs load |
-| `env` | A `.env` file, or the variables themselves |
-| `auth.path` | A `langgraph_sdk.Auth`: who the caller is, and what they may read and change |
-| `http` | Custom routes (`app`), CORS, the headers runs see, `disable_*` switches, `mount_prefix` |
-| `store` | The semantic search index (needs pgvector) and item TTLs |
-| `checkpointer` | Thread TTLs (minutes), the serializer, durability |
-| `webhooks` | Which URLs runs may call back, and the headers they get |
-| `priority.path` | A callback that gives each thread its run priority |
-| `ui` | A graph's generative UI components |
+| `graphs` | 每个图的名字和 `file.py:variable`：已编译的图，或构建图的工厂函数 |
+| `dependencies` | 加载图之前加入 `sys.path` 的目录 |
+| `env` | 一个 `.env` 文件，或直接写出的变量 |
+| `auth.path` | 一个 `langgraph_sdk.Auth`：识别调用方，并决定其可读写的内容 |
+| `http` | 自定义路由（`app`）、CORS、run 可见的请求头、各项 `disable_*` 开关、`mount_prefix` |
+| `store` | 语义检索索引（需要 pgvector）与条目 TTL；或用 `path` 指定自己的 `BaseStore` |
+| `checkpointer` | thread TTL（分钟）、序列化器、durability；或用 `path` 指定自己的 `BaseCheckpointSaver` |
+| `encryption.path` | 对静态数据加密的 LangGraph `CipherProtocol`，例如内置的 `zorvex_api.core.encryption:aes_gcm` |
+| `webhooks` | 允许 run 回调的 URL，以及回调携带的请求头 |
+| `priority.path` | 为每个 thread 给出 run 优先级的回调 |
+| `ui` | 图的生成式 UI 组件 |
 
-Every object rejects unknown keys, so a misspelled key stops the server from starting; `zorvex validate` checks the
-file first.
+每个对象都拒绝未知的键，拼错的键会让服务器无法启动；可以先用 `zorvex validate` 检查。
 
-The server reads its settings from the environment. The ones you are likely to set:
+服务器从环境变量读取设置，常用的有：
 
-| Variable | Default | |
+| 变量 | 默认值 | 说明 |
 |---|---|---|
-| `DATABASE_URI` | `postgresql://postgres:postgres@localhost:5432/zorvex` | PostgreSQL, as a libpq URL |
-| `REDIS_URI` | unset | Redis 5.0 or later; set it to run several instances, with runs on workers |
-| `ZORVEX_CONFIG` | `zorvex.json` | The project file |
-| `RUN_MIGRATIONS_ON_STARTUP` | `true` | Apply database migrations as the server starts |
-| `N_JOBS_PER_WORKER` | `10` | Runs a worker executes at once |
-| `BG_JOB_TIMEOUT_SECS` | `3600` | The longest a run may take |
-| `LOG_LEVEL`, `LOG_FORMAT` | `INFO`, `console` | `LOG_FORMAT=json` for log collectors |
-| `OTEL_TRACES_EXPORTER` | `none` | `otlp` or `console`, with the standard `OTEL_*` variables |
-| `ZORVEX_WEBHOOK_SECRET` | unset | Signs webhooks the Standard Webhooks way (`whsec_...`) |
+| `DATABASE_URI` | `postgresql://postgres:postgres@localhost:5432/zorvex` | PostgreSQL，libpq URL 格式 |
+| `DATABASE_POOL_SIZE` | `20` | 服务器两个连接池（自身数据表、LangGraph 的 checkpointer 与 store）各自的最大连接数 |
+| `REDIS_URI` | 未设置 | Redis 5.0 及以上；设置后可运行多个实例，run 交给 worker 执行 |
+| `ZORVEX_CONFIG` | `zorvex.json` | 项目配置文件 |
+| `RUN_MIGRATIONS_ON_STARTUP` | `true` | 启动时执行数据库迁移；为 `false` 时等待迁移完成 |
+| `STARTUP_TIMEOUT_SECONDS` | `270` | 启动时等待其他实例迁移或 `zorvex db upgrade` 的最长时间 |
+| `WORKER_COUNT` | `3` | 本实例的 worker 循环数；`0` 表示只提供 API，run 由其他实例执行 |
+| `N_JOBS_PER_WORKER` | `10` | 每个 worker 循环同时执行的 run 数 |
+| `WORKER_DRAIN_TIMEOUT` | `30` | 实例停止时等待 run 到达 step 边界的秒数 |
+| `BG_JOB_TIMEOUT_SECS` | `3600` | 单个 run 的最长执行时间 |
+| `HTTP_MAX_REQUEST_BODY_BYTES` | 300 MiB | 超过该大小的请求体返回 413；`0` 表示不限制 |
+| `LANGGRAPH_API_URL` | 未设置 | 部署的公开地址，用于 A2A agent card 与 OpenAPI 文档 |
+| `ZORVEX_ENCRYPTION_KEYS` | 未设置 | 内置加密的密钥：逗号分隔的 `id:base64-key`，第一个用于加密新数据 |
+| `ZORVEX_WEBHOOK_SECRET` | 未设置 | 按 Standard Webhooks 规范签名 webhook（`whsec_...`） |
+| `LOG_LEVEL`、`LOG_FORMAT` | `INFO`、`console` | 对接日志收集时用 `LOG_FORMAT=json` |
+| `OTEL_TRACES_EXPORTER` | `none` | `otlp` 或 `console`，配合标准的 `OTEL_*` 变量 |
 
-Every setting, with its default and meaning, is in
-[`settings.py`](libs/zorvex-api/src/zorvex_api/settings.py).
+全部设置及其默认值见 [`settings.py`](libs/zorvex-api/src/zorvex_api/settings.py)。
 
-## Deploying
+## 部署
 
-- **Docker**: a project from `zorvex new` has a `Dockerfile` and a `docker-compose.yml`; `zorvex up --wait` builds the
-  image and starts it with PostgreSQL. In a container the server runs with `zorvex serve`.
-- **Authentication**: without `auth.path`, every request is one anonymous user. Set it up before the server is
-  reachable by others.
-- **Several instances**: point them at one PostgreSQL and one Redis (`REDIS_URI`). Runs are queued to workers with
-  leases on the database's clock, so the runs of an instance that dies are picked up by the others, and streams
-  work from any instance.
-- **Migrations**: the server applies them as it starts; instances starting together take turns. With many replicas
-  you can set `RUN_MIGRATIONS_ON_STARTUP=false` and run `zorvex db upgrade` once per release instead.
-- **Probes**: `/ok` for liveness (`/ok?check_db=1` also checks PostgreSQL), `/info` for the version and features,
-  `/metrics` for Prometheus.
+- **Docker**：`zorvex new` 创建的项目自带 `Dockerfile` 和 `docker-compose.yml`；`zorvex up --wait` 构建镜像并与
+  PostgreSQL 一起启动。容器内用 `zorvex serve` 运行服务器。
+- **鉴权**：未配置 `auth.path` 时，所有请求都视为同一个匿名用户。在服务器对他人可达之前务必配置。
+- **多实例**：让各实例连接同一个 PostgreSQL 和同一个 Redis（`REDIS_URI`）。run 以数据库时钟上的租约排队交给
+  worker，任何实例都能提供流。正在停止的实例会在下一个 step 边界交还 run；异常退出的实例，其 run 在租约到期后被
+  重新领取。两种情况下，接手的 worker 都从 run 最近的 checkpoint 继续，不会重复应用 input。
+- **API 与 worker 分离**：`WORKER_COUNT=0` 让实例只提供 API。API 随客户端规模扩缩，worker 随队列长度扩缩；
+  图里出现阻塞或内存暴涨，受影响的只是 worker，不会拖垮 API。
+- **Kubernetes**：[Helm chart](charts/zorvex) 把项目镜像部署为 API 与 worker 两个 Deployment，包含探针、
+  PodDisruptionBudget，以及可选的、按队列长度扩缩 worker 的 KEDA 配置。
+- **数据库迁移**：服务器启动时执行迁移，同时启动的多个实例依次进行。副本较多时，可以设置
+  `RUN_MIGRATIONS_ON_STARTUP=false`，每次发布单独执行一次 `zorvex db upgrade`，实例会等待它完成。
+- **静态数据加密**：配置 `encryption.path` 后，checkpoint、run 的输入、thread 的 values 与 interrupts、run 的错误
+  和 cron payload 都会加密；metadata 仍可检索，但 thread values 不能再被检索。store 条目不加密。
+- **探针**：`/ok` 用于存活检查（`/ok?check_db=1` 还会检查 PostgreSQL 与 Redis），`/info` 返回版本与特性，
+  `/metrics` 提供 Prometheus 指标。成功的探针与指标抓取只在 debug 级别记录日志。
 
-## API compatibility
+## API 兼容性
 
-Zorvex follows the Agent Server API of LangSmith Deployment (`langgraph-api` 0.18): its documented endpoints, with
-their request fields and answers, and every call the LangGraph SDK makes. The spec is
-[`docs/openapi.json`](docs/openapi.json).
+Zorvex 遵循 LangSmith Agent Server（`langgraph-api` 0.19）的 API：其文档中的端点、请求字段与响应，以及
+LangGraph SDK 发出的所有调用。接口规范见 [`docs/openapi.json`](docs/openapi.json)。
 
-Not supported: JavaScript graphs, custom or MongoDB checkpointers and custom stores, encryption at rest,
-LangSmith API-key authentication, and A2A 0.3: the A2A endpoint speaks A2A 1.0 only. The LangSmith control plane
-(deployments, revisions, autoscaling) is not part of Zorvex.
+不支持：JavaScript 图；`langgraph_sdk.Encryption` 处理器（加密改用 LangGraph 的 `CipherProtocol`）；LangSmith API
+密钥鉴权；A2A 0.3（A2A 端点只支持 A2A 1.0）。LangSmith 控制面（部署、版本、托管式自动扩缩）不在 Zorvex 范围内。
 
-## Developing Zorvex
+## 开发 Zorvex
 
 ```bash
 git clone https://github.com/opendesign-os/zorvex.git
 cd zorvex
-make dev-install    # the workspace and its git hooks
-make run            # zorvex dev on this repository's zorvex.json
+make dev-install    # 安装工作区及其 git hooks
+make run            # 用本仓库的 zorvex.json 运行 zorvex dev
 ```
 
-| | |
+| 目录 | 内容 |
 |---|---|
-| `libs/zorvex-api/` | The server (FastAPI) and its database migrations |
-| `libs/zorvex-cli/` | The `zorvex` command and the project templates |
-| `docs/openapi.json` | The API spec, generated with `make openapi` |
-| `scripts/` | The spec export and the release version check |
+| `libs/zorvex-api/` | 服务器（FastAPI）及其数据库迁移 |
+| `libs/zorvex-cli/` | `zorvex` 命令与项目模板 |
+| `charts/zorvex/` | Helm chart：API 与 worker 两个 Deployment |
+| `docs/openapi.json` | API 规范，由 `make openapi` 生成 |
+| `scripts/` | 导出规范与发布版本检查 |
 
-`make check` runs CI's checks: format, lint, types (ty), security (bandit) and the API spec, which `make openapi`
-regenerates after a change to the API; `make format` fixes what it can. `make build` builds both packages into
-`dist/`. `make run` develops against the PostgreSQL of this repository's `docker-compose.yml`.
+`make check` 运行 CI 中的检查：格式、lint、类型（ty）、安全（bandit）以及 API 规范；修改 API 后用
+`make openapi` 重新生成规范。`make format` 自动修复能修复的问题，`make chart`（需要 Docker）按 CI 的方式校验 Helm
+chart，`make build` 把两个包构建到 `dist/`。`make run` 使用本仓库 `docker-compose.yml` 中的 PostgreSQL。
 
-### Releasing
+### 发布
 
-1. Set the same `version` in `libs/zorvex-api/pyproject.toml` and `libs/zorvex-cli/pyproject.toml`; when the minor
-   version changes, also zorvex-cli's `zorvex-api~=` requirement. Then `uv lock`.
-2. Commit, tag the commit `vX.Y.Z` and push the tag.
+1. 在 `libs/zorvex-api/pyproject.toml` 和 `libs/zorvex-cli/pyproject.toml` 中设置相同的 `version`；次版本号变化时，
+   同时修改 zorvex-cli 中对 `zorvex-api~=` 的要求。然后执行 `uv lock`。
+2. 提交，给该提交打上 `vX.Y.Z` 标签并推送标签。
 
-The release workflow checks the tag against the versions, publishes zorvex-api and then zorvex-cli to PyPI with
-trusted publishing (GitHub environments `zorvex-api` and `zorvex-cli`), and creates the GitHub release.
+发布工作流会核对标签与版本号，通过可信发布（GitHub 环境 `zorvex-api` 与 `zorvex-cli`）先后把 zorvex-api 和
+zorvex-cli 发布到 PyPI，并创建 GitHub Release。
 
-## License
+## 许可证
 
 [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0)

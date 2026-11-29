@@ -5,10 +5,10 @@ from typing import Annotated
 from pydantic import BaseModel, Field
 
 from zorvex_api.models.enums import SortOrder
-from zorvex_api.settings import settings
 
-# Capped by MAX_SEARCH_LIMIT. Requests default to 10 results, as the SDK asks for.
-SearchLimit = Annotated[int, Field(ge=1, le=settings.app.MAX_SEARCH_LIMIT, description="Maximum number of results.")]
+# The most results one search returns, as the Agent Server caps them; requests default to 10, as the SDK asks.
+MAX_LIMIT = 1000
+SearchLimit = Annotated[int, Field(ge=1, le=MAX_LIMIT, description="Maximum number of results.")]
 SearchOffset = Annotated[int, Field(ge=0, description="Number of results to skip.")]
 
 

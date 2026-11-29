@@ -20,6 +20,13 @@ _PROTOCOL = 2
 # PING pooled connections idle longer than this (seconds) before reuse, so
 # server-side idle disconnects don't surface as ConnectionError.
 _DEFAULT_HEALTH_CHECK_INTERVAL = 30
+# Retries after a failed call on connection and timeout errors, with backoff from 50ms to 1s.
+_RETRIES = 3
+# How long a worker blocks on the empty queue before it looks again; 0 would block forever.
+QUEUE_BLOCK_SECONDS = 5
+# The blocking connections' read timeout must outlast the block: a client that gives up first
+# drops the reply of a job Redis already popped, stranding the run until the reaper.
+_BLOCKING_READ_TIMEOUT = QUEUE_BLOCK_SECONDS + 10
 
 
 class RedisManager:
@@ -53,10 +60,7 @@ class RedisManager:
             max_connections=_DEFAULT_MAX_CONNECTIONS,
             decode_responses=True,
             health_check_interval=_DEFAULT_HEALTH_CHECK_INTERVAL,
-            retry=Retry(
-                ExponentialBackoff(cap=1.0, base=0.05),
-                settings.redis.REDIS_RETRY_ATTEMPTS,
-            ),
+            retry=Retry(ExponentialBackoff(cap=1.0, base=0.05), _RETRIES),
             retry_on_error=[RedisConnectionError, RedisTimeoutError],
         )
         self._client = aioredis.Redis(connection_pool=self._pool)
@@ -73,7 +77,7 @@ class RedisManager:
         # per worker loop plus spare, and a read timeout that outlasts the block.
         self._blocking_pool.max_connections = settings.worker.WORKER_COUNT + 2
         self._blocking_pool.connection_kwargs.update(
-            socket_timeout=settings.worker.blocking_socket_timeout_seconds,
+            socket_timeout=_BLOCKING_READ_TIMEOUT,
             retry=None,
             retry_on_timeout=False,
             retry_on_error=[],

@@ -10,7 +10,7 @@ from fastapi import APIRouter, Body, Request, Response
 from fastapi.responses import StreamingResponse
 from sse_starlette import EventSourceResponse
 
-from zorvex_api.api.runs import run_location, stream_response, wait_response
+from zorvex_api.api.runs import NamespaceQuery, run_location, stream_response, wait_response
 from zorvex_api.core.auth import auth_dependency
 from zorvex_api.core.authorization import Authorization, Authorize
 from zorvex_api.core.orm import SessionDep
@@ -18,6 +18,7 @@ from zorvex_api.models import Run, RunCreate
 from zorvex_api.models.errors import CONFLICT, NOT_FOUND, SSE_RESPONSE
 from zorvex_api.services import run_waiters
 from zorvex_api.services.run_preparation import prepare_stateless_run
+from zorvex_api.services.streaming_service import Join, parse_namespaces
 
 router = APIRouter(tags=["Stateless Runs"], dependencies=auth_dependency)
 
@@ -45,6 +46,7 @@ async def stateless_wait_for_run(
 async def stateless_stream_run(
     request: RunCreate,
     session: SessionDep,
+    namespace: NamespaceQuery = None,
     authorize: Authorization = Authorize("threads", "create_run"),
 ) -> EventSourceResponse:
     """Create a stateless run and stream its execution.
@@ -52,8 +54,9 @@ async def stateless_stream_run(
     Streams as `POST /threads/{thread_id}/runs/stream` does. The run's thread
     is deleted once the run has finished, unless `on_completion` is `"keep"`.
     """
+    join = Join(namespaces=parse_namespaces(namespace))
     run = await prepare_stateless_run(session, request, authorize.user, authorize=authorize)
-    return stream_response(run, cancel_on_disconnect=request.on_disconnect == "cancel")
+    return stream_response(run, join, cancel_on_disconnect=request.on_disconnect == "cancel")
 
 
 @router.post("/runs/batch", response_model=list[Run], responses={**NOT_FOUND, **CONFLICT})

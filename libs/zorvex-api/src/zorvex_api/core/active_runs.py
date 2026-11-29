@@ -6,7 +6,12 @@ managers, streaming service) can import it without circular dependencies.
 
 import asyncio
 
+from langgraph.runtime import RunControl
+
 active_runs: dict[str, asyncio.Task[None]] = {}
+
+# The drain switch of each run executing here: a draining worker stops them at their next step boundary.
+run_controls: dict[str, RunControl] = {}
 
 # Explicit API cancellations are marked so worker shutdown remains recoverable.
 explicit_run_cancellations: set[str] = set()

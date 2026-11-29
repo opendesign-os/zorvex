@@ -5,9 +5,12 @@ HTTP app. Before the first of them loads, zorvex.json's ``dependencies`` go on
 ``sys.path``, so each can import the project's own packages.
 """
 
+import asyncio
 import importlib
 import importlib.util
 import sys
+from collections.abc import AsyncGenerator
+from contextlib import AsyncExitStack, asynccontextmanager
 from functools import cache
 from pathlib import Path
 from types import ModuleType
@@ -71,3 +74,33 @@ def _import_file(path: Path, module_name: str) -> ModuleType:
         sys.modules.pop(module_name, None)
         raise
     return module
+
+
+@asynccontextmanager
+async def resolved(value: Any) -> AsyncGenerator[Any]:
+    """What a factory returned, entered when it is a context manager and awaited when it is a coroutine."""
+    if hasattr(value, "__aenter__") and hasattr(value, "__aexit__"):
+        async with value as entered:
+            yield entered
+    elif hasattr(value, "__enter__") and hasattr(value, "__exit__"):
+        with value as entered:
+            yield entered
+    elif asyncio.iscoroutine(value):
+        yield await value
+    else:
+        yield value
+
+
+async def open_object[T](stack: AsyncExitStack, spec: str, kind: type[T], *, module_name: str) -> T:
+    """The *kind* object *spec* names, held open on *stack*.
+
+    *spec* names the object itself, or a callable (sync or async) making it or a
+    context manager that yields it, as a graph's factory does.
+    """
+    value = load_object(spec, module_name=module_name)
+    if callable(value) and not isinstance(value, kind):
+        value = value()
+    value = await stack.enter_async_context(resolved(value))
+    if not isinstance(value, kind):
+        raise TypeError(f"{spec!r} gives a {type(value).__name__}, not a {kind.__name__}")
+    return value

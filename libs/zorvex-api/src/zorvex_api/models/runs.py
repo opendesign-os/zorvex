@@ -26,6 +26,10 @@ from zorvex_api.models.enums import (
 
 class LangSmithTracer(BaseModel):
     project_name: str | None = Field(default=None, description="The LangSmith project to trace the run to.")
+    address: dict[str, str] | None = Field(
+        default=None,
+        description="The LangSmith agent to trace the run to instead of a project: {id, environment}.",
+    )
     example_id: str | None = Field(default=None, description="The dataset example the run is traced against.")
 
 
@@ -101,6 +105,13 @@ class RunCreate(BaseModel):
         default=None,
         description="Command for resuming interrupted runs with state updates or navigation",
     )
+    strict_resume: bool = Field(
+        default=False,
+        description=(
+            "Refuse a `command.resume` that names an interrupt that isn't pending, before the graph runs: the run "
+            "ends with `UnknownInterruptError` and the thread keeps its state."
+        ),
+    )
     interrupt_before: Literal["*"] | list[str] | None = Field(
         default=None,
         description="Nodes to interrupt immediately before they get executed. Use '*' for all nodes.",
@@ -126,13 +137,9 @@ class RunCreate(BaseModel):
             "and its wait or join result carries them under __feedback__. Needs LangSmith."
         ),
     )
-    checkpoint_during: bool | None = Field(
-        default=None,
-        deprecated=True,
-        description="Deprecated, use durability: true is 'async', false is 'exit'; durability wins when both are set.",
-    )
     langsmith_tracer: LangSmithTracer | None = Field(
-        default=None, description="Also trace the run to this LangSmith project, when LangSmith tracing is on."
+        default=None,
+        description="Also trace the run to this LangSmith project or agent, when LangSmith tracing is on.",
     )
 
     metadata: dict[str, Any] | None = Field(

@@ -98,11 +98,15 @@ async def info() -> Info:
         langgraph_py_version=langgraph.version.__version__,
         flags={
             "assistants": True,
-            "crons": settings.cron.FF_CRONS_ENABLED,
+            "crons": True,
             "langsmith": False,
             "langsmith_tracing_replicas": True,
             "langsmith_tracing_session_on_runs": True,
+            "langsmith_tracing_address": True,
             "mcp": not load_config().http.disable_mcp,
+            "stream_namespaces": True,
+            "stream_lifecycle": True,
+            "strict_resume": True,
         },
         host={
             "kind": "self-hosted",

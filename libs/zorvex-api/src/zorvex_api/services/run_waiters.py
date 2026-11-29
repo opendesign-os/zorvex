@@ -6,7 +6,7 @@ values. Once they have expired, from what is stored: the run's status and
 error, or its thread's current state.
 
 While the run goes on, the response sends a ``\\n`` every
-``KEEPALIVE_INTERVAL_SECS`` so proxies keep the connection open; JSON parsers
+``core.sse.HEARTBEAT_SECONDS`` so proxies keep the connection open; JSON parsers
 skip the leading whitespace.
 """
 
@@ -24,6 +24,7 @@ from zorvex_api.core.orm import Run as RunORM
 from zorvex_api.core.orm import Thread as ThreadORM
 from zorvex_api.core.orm import get_session_maker
 from zorvex_api.core.serializers import to_jsonable
+from zorvex_api.core.sse import HEARTBEAT_SECONDS
 from zorvex_api.models.auth import User
 from zorvex_api.models.enums import ACTIVE_RUN_STATUSES
 from zorvex_api.services.base_broker import cancelled_error
@@ -178,11 +179,10 @@ async def wait_body(
             done.set()
 
     task = asyncio.create_task(_wait_for_run())
-    interval = settings.app.KEEPALIVE_INTERVAL_SECS
     try:
         while not done.is_set():
             try:
-                await asyncio.wait_for(done.wait(), timeout=interval)
+                await asyncio.wait_for(done.wait(), timeout=HEARTBEAT_SECONDS)
             except TimeoutError:
                 if is_disconnected is not None and await is_disconnected():
                     logger.info("Client disconnected, cancelling run", run_id=run_id)
