@@ -3,9 +3,9 @@
 usage: check_release_version.py vX.Y.Z
 
 zorvex-api and zorvex-cli are released together at the tag's version (the tag
-without its leading ``v``): each pyproject.toml must carry it, and zorvex-cli's
-requirement on zorvex-api must admit it, so the CLI installed from PyPI runs on
-the API released with it. Exits 1 and prints what disagrees otherwise.
+without its leading ``v``): each pyproject.toml must carry it, and zorvex-cli
+must pin zorvex-api to it, so the CLI installed from PyPI runs on the API
+released with it. Exits 1 and prints what disagrees otherwise.
 """
 
 import sys
@@ -41,8 +41,8 @@ def problems(tag: str) -> list[str]:
     api_requirement = next((req for req in requirements if req.name == api["name"]), None)
     if api_requirement is None:
         found.append(f"{cli['name']} does not depend on {api['name']}")
-    elif not api_requirement.specifier.contains(version, prereleases=True):
-        found.append(f"{cli['name']} requires {api_requirement}, which {api['name']} {version} does not satisfy")
+    elif str(api_requirement.specifier) != f"=={version}":
+        found.append(f"{cli['name']} requires {api_requirement}; it must pin {api['name']}=={version}")
     return found
 
 

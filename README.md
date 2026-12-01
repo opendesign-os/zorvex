@@ -188,11 +188,11 @@ make run            # 用本仓库的 zorvex.json 运行 zorvex dev
 
 ### 发布
 
-1. 在 `libs/zorvex-api/pyproject.toml` 和 `libs/zorvex-cli/pyproject.toml` 中设置相同的 `version`；次版本号变化时，
-   同时修改 zorvex-cli 中对 `zorvex-api~=` 的要求。然后执行 `uv lock`。
+1. 在 `libs/zorvex-api/pyproject.toml` 和 `libs/zorvex-cli/pyproject.toml` 中设置相同的 `version`，并把 zorvex-cli
+   对 zorvex-api 的要求改成同一版本（`zorvex-api==X.Y.Z`），两个包总是成对安装。然后执行 `uv lock`。
 2. 提交，给该提交打上 `vX.Y.Z` 标签并推送标签。
 
-发布工作流会核对标签与版本号，通过可信发布（GitHub 环境 `zorvex-api` 与 `zorvex-cli`）先后把 zorvex-api 和
+发布工作流会核对标签、两个版本号以及 zorvex-cli 对 zorvex-api 的版本要求，通过可信发布（GitHub 环境 `zorvex-api` 与 `zorvex-cli`）先后把 zorvex-api 和
 zorvex-cli 发布到 PyPI，并创建 GitHub Release。
 
 ## 许可证

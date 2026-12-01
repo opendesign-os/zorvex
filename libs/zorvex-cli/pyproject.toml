@@ -16,13 +16,10 @@ classifiers = [
 ]
 
 dependencies = [
-    # Core CLI
     "click>=8.5.1",
     "rich>=15.0.0",
     "python-dotenv>=1.2.4",
-
-    # Server (always included)
-    "zorvex-api~=0.0.1",
+    "zorvex-api==0.0.8",
 ]
 
 [project.optional-dependencies]
