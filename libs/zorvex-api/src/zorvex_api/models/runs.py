@@ -251,11 +251,11 @@ class Run(BaseModel):
         values = {
             name: getattr(data, name, None) for name in cls.model_fields if name not in RUN_EXECUTION_PARAMS_FIELDS
         }
-        values.update(run_fields_from_execution_params(getattr(data, "execution_params", None)))
+        values.update(run_fields_from_execution_params(getattr(data, "execution_params", None), data.context))
         return values
 
 
-# Run fields with no column of their own; they are read out of the row's execution_params.
+# Run fields with no column of their own.
 RUN_EXECUTION_PARAMS_FIELDS: frozenset[str] = frozenset(
     {"metadata", "multitask_strategy", "kwargs", "langsmith_session_name"}
 )
@@ -277,8 +277,8 @@ def redact_webhook_url(url: str | None) -> str | None:
     return f"{parsed.scheme}://{parsed.host}{port}{parsed.path}"
 
 
-def run_fields_from_execution_params(params: Any) -> dict[str, Any]:
-    """The ``RUN_EXECUTION_PARAMS_FIELDS`` values a run row's ``execution_params`` records."""
+def run_fields_from_execution_params(params: Any, context: dict[str, Any]) -> dict[str, Any]:
+    """The ``RUN_EXECUTION_PARAMS_FIELDS`` values a run row records."""
     params = params if isinstance(params, dict) else {}
     kwargs = dict(params.get("kwargs") or {})
     if kwargs:
@@ -287,7 +287,7 @@ def run_fields_from_execution_params(params: Any) -> dict[str, Any]:
         "metadata": params.get("run_metadata") or {},
         "multitask_strategy": params.get("multitask_strategy"),
         "langsmith_session_name": params.get("langsmith_session_name"),
-        "kwargs": kwargs,
+        "kwargs": {**kwargs, "context": context},
     }
 
 

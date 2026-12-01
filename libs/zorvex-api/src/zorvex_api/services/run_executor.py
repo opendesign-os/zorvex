@@ -47,7 +47,6 @@ from zorvex_api.utils.run_utils import (
     STRICT_RESUME,
     answered_interrupts,
     map_command_to_langgraph,
-    resolve_graph_context,
     stream_modes,
 )
 
@@ -276,10 +275,7 @@ async def _stream_graph(job: RunJob, final: _FinalState, attempt: int) -> None:
             context=job.kwargs.context,
         ) as graph:
             try:
-                # Trimmed here rather than inside one producer: both reach LangGraph, and
-                # a key the graph never declared is a TypeError on either of them.
-                context = await resolve_graph_context(graph, job.kwargs.context)
-                options = {**_options(job, context), "control": control}
+                options = {**_options(job), "control": control}
                 if events_v2:
                     events = stream_native_v3_events(graph, start.input, run_config, options)
                 else:
@@ -309,10 +305,10 @@ async def _wrote_checkpoint(job: RunJob) -> bool:
     return latest is not None and latest.metadata.get("run_id") == job.identity.run_id
 
 
-def _options(job: RunJob, context: dict[str, Any]) -> dict[str, Any]:
+def _options(job: RunJob) -> dict[str, Any]:
     """The astream arguments the run set; unset ones are left out, so LangGraph keeps its defaults."""
     options = {
-        "context": context,
+        "context": job.kwargs.context,
         "durability": job.kwargs.durability,
         "interrupt_before": job.kwargs.interrupt_before,
         "interrupt_after": job.kwargs.interrupt_after,

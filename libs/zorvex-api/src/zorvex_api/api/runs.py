@@ -201,7 +201,7 @@ async def list_runs(
         # Unselected columns stay out of the query: one run's output can be the whole thread history.
         columns = [name for name in names if name not in RUN_EXECUTION_PARAMS_FIELDS]
         if len(columns) < len(names):
-            columns.append("execution_params")
+            columns += ["execution_params", "context"]
         stmt = stmt.options(load_only(*(getattr(RunORM, name) for name in columns)))
     rows = (await session.scalars(stmt)).all()
     if names:
@@ -212,7 +212,7 @@ async def list_runs(
 def _selected_run_fields(row: RunORM, names: list[str]) -> dict[str, Any]:
     """The *names* fields of *row*, reading only the columns ``list_runs`` loaded."""
     derived = (
-        run_fields_from_execution_params(row.execution_params)
+        run_fields_from_execution_params(row.execution_params, row.context)
         if RUN_EXECUTION_PARAMS_FIELDS.intersection(names)
         else {}
     )

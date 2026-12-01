@@ -85,9 +85,7 @@ class GraphFactory:
     def _coerce(self, context: Any) -> Any:
         """A dict context as T when T is a pydantic model or a dataclass, as LangGraph coerces ``context_schema``.
 
-        The run's graph only gets the keys its context schema declares, so a
-        dataclass is built from its fields' keys alone. Anything else is copied,
-        so the factory cannot change the context the run gets.
+        Anything else is copied, so the factory cannot change the context the run gets.
         """
         if not isinstance(context, dict):
             return context
@@ -95,8 +93,7 @@ class GraphFactory:
         if isinstance(context_type, type) and issubclass(context_type, BaseModel):
             return context_type.model_validate(context)
         if isinstance(context_type, type) and dataclasses.is_dataclass(context_type):
-            fields = {f.name for f in dataclasses.fields(context_type) if f.init}
-            return context_type(**{k: v for k, v in context.items() if k in fields})
+            return context_type(**context)
         return dict(context)
 
 

@@ -476,6 +476,7 @@ async def prepare_run(
         thread_id=thread_id,
         assistant_id=assistant_id,
         status="pending",
+        context=job.kwargs.context,
         user_id=user.identity,
         created_at=due,
         updated_at=now,

@@ -177,6 +177,7 @@ class Run(Base):
     thread_id: Mapped[str] = mapped_column(Text, ForeignKey("thread.thread_id", ondelete="CASCADE"), nullable=False)
     assistant_id: Mapped[str] = mapped_column(Text, ForeignKey("assistant.assistant_id", ondelete="CASCADE"))
     status: Mapped[str] = mapped_column(Text, server_default=text("'pending'"))
+    context: Mapped[dict] = mapped_column(Sealed, server_default=text("'{}'::jsonb"))
     # The error event a failed, timed-out or abandoned run ended with ({"error", "message"}):
     # what a wait or join answers once the run's events have expired.
     error: Mapped[dict | None] = mapped_column(Sealed)
@@ -186,7 +187,7 @@ class Run(Base):
     # Its thread's priority, -5 first to 5 last, while a priority callback is set; else 0 (services/job_queue.py).
     priority: Mapped[int] = mapped_column(Integer, server_default=text("0"))
 
-    # The run as requested: the serialized RunJob (input, config, context, stream and
+    # The run as requested: the serialized RunJob (input, config, stream and
     # interrupt options, webhook, metadata). The only copy; workers rebuild the job from it.
     execution_params: Mapped[dict] = mapped_column(Sealed, nullable=False)
 

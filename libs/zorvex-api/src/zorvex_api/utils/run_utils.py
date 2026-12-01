@@ -3,10 +3,7 @@ import re
 from collections.abc import Sequence
 from typing import Any
 
-import structlog
 from langgraph.types import Command, Send
-
-logger = structlog.getLogger(__name__)
 
 # A body-supplied thread_id overrides the route-verified one (the checkpointer
 # keys on thread_id alone), so the server pins these instead of trusting them.
@@ -108,45 +105,3 @@ def merge_run_config(assistant_config: dict[str, Any] | None, run_config: dict[s
     if configurable:
         merged["configurable"] = configurable
     return merged
-
-
-async def _filter_context_by_schema(context: dict[str, Any], context_schema: dict | None) -> dict[str, Any]:
-    """Filter context parameters based on the context schema."""
-    if not context_schema or not context:
-        return context
-
-    # Extract valid properties from the schema
-    properties = context_schema.get("properties", {})
-    if not properties:
-        return context
-
-    filtered_context = {key: value for key, value in context.items() if key in properties}
-    dropped = sorted(set(context) - set(filtered_context))
-    if dropped:
-        # Loud rather than debug: these keys never reach the graph, and the run
-        # carries on as though the assistant had never set them.
-        await logger.awarning(
-            "Dropping context keys the graph does not declare",
-            dropped_keys=dropped,
-            declared_keys=sorted(properties),
-        )
-    return filtered_context
-
-
-async def resolve_graph_context(graph: Any, context: dict[str, Any] | None) -> dict[str, Any]:
-    """Trim a run's context to what the graph declares, for every streaming path.
-
-    LangGraph builds the context object from the graph's own schema and raises a
-    TypeError on a key it has never heard of, so an assistant carrying more than
-    the graph declares has to be trimmed before the run starts. A graph that
-    cannot describe its context — a JS graph, or one with no schema — takes the
-    context as it stands.
-    """
-    if not context:
-        return context or {}
-    try:
-        context_schema = graph.get_context_jsonschema()
-    except Exception as exc:  # a graph that cannot describe itself still runs
-        await logger.adebug(f"Failed to get context schema for filtering: {exc}", exc_info=exc)
-        return context
-    return await _filter_context_by_schema(context, context_schema)

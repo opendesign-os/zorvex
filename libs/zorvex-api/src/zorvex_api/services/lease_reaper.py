@@ -126,6 +126,7 @@ class LeaseReaper(PeriodicTask):
                     RunORM.thread_id,
                     RunORM.user_id,
                     RunORM.execution_params,
+                    RunORM.context,
                     RunORM.assistant_id,
                     RunORM.created_at,
                     RunORM.retries,
@@ -139,7 +140,7 @@ class LeaseReaper(PeriodicTask):
             )
 
             for row in locked_result.fetchall():
-                run_id, thread_id, user_id, params, assistant_id, created_at, retries = row
+                run_id, thread_id, user_id, params, context, assistant_id, created_at, retries = row
                 retry_count = retries + 1
 
                 values: dict[str, object] = {
@@ -176,11 +177,21 @@ class LeaseReaper(PeriodicTask):
                     exhausted_threads_by_user.setdefault(user_id, set()).add(thread_id)
                     ended_jobs.append(
                         RunJob.from_execution_params(
-                            params, run_id=run_id, thread_id=thread_id, assistant_id=assistant_id, created_at=created_at
+                            params,
+                            run_id=run_id,
+                            thread_id=thread_id,
+                            assistant_id=assistant_id,
+                            created_at=created_at,
+                            context=context,
                         )
                     )
                     failed_job = job_for_webhook(
-                        params, run_id=run_id, thread_id=thread_id, assistant_id=assistant_id, created_at=created_at
+                        params,
+                        run_id=run_id,
+                        thread_id=thread_id,
+                        assistant_id=assistant_id,
+                        created_at=created_at,
+                        context=context,
                     )
                     if failed_job is not None:
                         failed_jobs.append(failed_job)

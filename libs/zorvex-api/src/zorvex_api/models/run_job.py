@@ -2,8 +2,8 @@
 
 The kwargs are the Agent Server's, key for key, so a new run option is one
 field here; server markers (the v2 event stream, a LangSmith project) ride in
-``config.configurable`` as they do there. The job is stored in the run row's
-``execution_params`` and travels to workers whole.
+``config.configurable`` as they do there. The job is stored in the run row
+and travels to workers whole.
 """
 
 from __future__ import annotations
@@ -75,7 +75,10 @@ class RunJob(BaseModel):
 
     def to_execution_params(self) -> dict[str, Any]:
         """The run row's ``execution_params``: the job but for the row's own columns (``graph_id`` is none)."""
-        return {**self.model_dump(mode="json", exclude={"identity", "priority"}), "graph_id": self.identity.graph_id}
+        return {
+            **self.model_dump(mode="json", exclude={"identity": True, "priority": True, "kwargs": {"context"}}),
+            "graph_id": self.identity.graph_id,
+        }
 
     @classmethod
     def from_run_orm(cls, run_orm: RunORM) -> RunJob:
@@ -86,12 +89,20 @@ class RunJob(BaseModel):
             thread_id=run_orm.thread_id,
             assistant_id=run_orm.assistant_id,
             created_at=run_orm.created_at,
+            context=run_orm.context,
         )
         return job.model_copy(update={"priority": run_orm.priority})
 
     @classmethod
     def from_execution_params(
-        cls, params: dict[str, Any], *, run_id: str, thread_id: str, assistant_id: str, created_at: datetime
+        cls,
+        params: dict[str, Any],
+        *,
+        run_id: str,
+        thread_id: str,
+        assistant_id: str,
+        created_at: datetime,
+        context: dict[str, Any],
     ) -> RunJob:
         """The job from a run row's ``execution_params`` and the columns that are not in them."""
         identity = {
@@ -101,4 +112,4 @@ class RunJob(BaseModel):
             "assistant_id": assistant_id,
             "created_at": created_at,
         }
-        return cls.model_validate({**params, "identity": identity})
+        return cls.model_validate({**params, "identity": identity, "kwargs": {**params["kwargs"], "context": context}})

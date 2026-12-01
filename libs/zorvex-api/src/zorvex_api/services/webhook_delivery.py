@@ -259,6 +259,7 @@ def job_for_webhook(
     thread_id: str,
     assistant_id: str,
     created_at: datetime,
+    context: dict[str, Any],
 ) -> RunJob | None:
     """Rebuild a stored run's job when it asked for a webhook, else None.
 
@@ -271,7 +272,12 @@ def job_for_webhook(
         return None
     try:
         return RunJob.from_execution_params(
-            params, run_id=run_id, thread_id=thread_id, assistant_id=assistant_id, created_at=created_at
+            params,
+            run_id=run_id,
+            thread_id=thread_id,
+            assistant_id=assistant_id,
+            created_at=created_at,
+            context=context,
         )
     except (KeyError, ValidationError):
         logger.warning("Cannot rebuild the run for its webhook", run_id=run_id)
@@ -299,6 +305,7 @@ def job_for_run(run: RunORM) -> RunJob | None:
         thread_id=run.thread_id,
         assistant_id=run.assistant_id,
         created_at=run.created_at,
+        context=run.context,
     )
 
 
