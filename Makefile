@@ -56,6 +56,6 @@ chart:
 	$(HELM) lint /chart $(CHART_VALUES)
 	$(HELM) template ci /chart $(CHART_VALUES) > charts/rendered.yaml
 	$(HELM) template ci /chart $(CHART_VALUES) $(CHART_EXTRAS) >> charts/rendered.yaml
-	docker run --rm -v "$(CURDIR)/charts:/work" ghcr.io/yannh/kubeconform:v0.7.0 -strict -summary \
+	docker run --rm -v "$(CURDIR)/charts:/work" ghcr.io/yannh/kubeconform:v0.8.0 -strict -summary \
 		-schema-location default -schema-location '$(CRDS)' /work/rendered.yaml
 	rm charts/rendered.yaml

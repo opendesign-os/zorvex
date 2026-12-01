@@ -366,7 +366,7 @@ class RedisBrokerManager(BaseBrokerManager):
         """The run's next event id, its sequence from an INCR any instance can make. Raises RedisError."""
         counter_key = f"{self._counter_prefix}{run_id}"
         client = redis_manager.get_client()
-        sequence = await client.incr(counter_key)  # ty: ignore[invalid-await]  # redis.asyncio stubs
+        sequence = await client.incr(counter_key)
         await client.expire(counter_key, _REPLAY_TTL_SECONDS)
         return event_id(run_id, int(sequence))
 

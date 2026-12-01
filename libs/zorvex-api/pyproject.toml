@@ -19,7 +19,7 @@ dependencies = [
     # Core
     "fastapi>=0.165.0",
     # [standard]: uvloop and httptools off Windows, and websockets for the WebSocket routes
-    "uvicorn[standard]>=0.54.0",
+    "uvicorn[standard]>=0.55.0",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.3",
     "sse-starlette>=3.7.1,<4.0.0",
@@ -28,7 +28,7 @@ dependencies = [
 
     # LangGraph
     "langgraph>=1.2.24",
-    "langchain-core>=1.8.4",
+    "langchain-core>=1.8.5",
     "langgraph-sdk>=0.4.14",
     # Agent Protocol v2 types (event streaming)
     "langchain-protocol>=0.0.22",
@@ -62,7 +62,7 @@ dependencies = [
     "colorama>=0.4.6; sys_platform == 'win32'",
     "asgi-correlation-id>=5.0.1",
     # Run-completion webhook delivery
-    "httpx>=0.28.1",
+    "httpx>=0.29.0",
     # The built-in cipher that seals data at rest (AES-GCM)
     "cryptography>=46.0.0",
     # Retries with backoff, and Standard Webhooks signatures
