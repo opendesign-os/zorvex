@@ -40,7 +40,6 @@ from zorvex_api.services.thread_deletion import delete_temporary_thread
 from zorvex_api.services.thread_state_service import snapshot_values
 from zorvex_api.services.webhook_delivery import finish_executing
 from zorvex_api.utils.run_utils import (
-    CONTEXT_PROVIDED,
     EVENT_STREAMING_V2,
     LANGSMITH_ADDRESS,
     LANGSMITH_EXAMPLE_ID,
@@ -262,7 +261,6 @@ async def _stream_graph(job: RunJob, final: _FinalState, attempt: int) -> None:
     run_config = create_run_config(job)
     # The server's markers are for the server; the graph sees none of them.
     configurable = run_config.setdefault("configurable", {})
-    mirrors_context = configurable.pop(CONTEXT_PROVIDED, False)
     events_v2 = configurable.pop(EVENT_STREAMING_V2, False)
     if tracer := _replica(configurable):
         run_config["callbacks"] = [tracer]
@@ -281,12 +279,6 @@ async def _stream_graph(job: RunJob, final: _FinalState, attempt: int) -> None:
                 # Trimmed here rather than inside one producer: both reach LangGraph, and
                 # a key the graph never declared is a TypeError on either of them.
                 context = await resolve_graph_context(graph, job.kwargs.context)
-                if mirrors_context:
-                    # What the context schema left out leaves the mirror too.
-                    given = job.kwargs.context or {}
-                    for key in given.keys() - context.keys():
-                        if configurable.get(key) == given[key]:
-                            configurable.pop(key, None)
                 options = {**_options(job, context), "control": control}
                 if events_v2:
                     events = stream_native_v3_events(graph, start.input, run_config, options)

@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, computed_field
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
 from zorvex_api.models.entity_ids import EntityId
 from zorvex_api.models.enums import AssistantSortBy, OnConflictBehavior
@@ -23,7 +23,7 @@ class AssistantCreate(BaseModel):
     description: str | None = Field(default=None, description="Assistant description")
     config: dict[str, Any] | None = Field(default_factory=dict, description="Assistant configuration")
     context: dict[str, Any] | None = Field(
-        default_factory=dict, description="Assistant context; the same as config.configurable, which it replaces."
+        default_factory=dict, description="Assistant context; a run's context overrides it key by key."
     )
     graph_id: str = Field(description="LangGraph graph ID from zorvex.json")
     metadata: dict[str, Any] | None = Field(
@@ -43,6 +43,10 @@ class Assistant(BaseModel):
     name: str = Field(description="Human-readable name of the assistant.")
     description: str | None = Field(default=None, description="Optional description of the assistant's purpose.")
     config: dict[str, Any] = Field(default_factory=dict, description="Configuration passed to the graph at runtime.")
+    context: dict[str, Any] = Field(
+        default_factory=dict,
+        description="Context passed to the graph at runtime; a run's context overrides it key by key.",
+    )
     graph_id: str = Field(description="Identifier of the graph this assistant executes.")
     version: int = Field(description="The version of the assistant.")
     metadata: dict[str, Any] = Field(
@@ -53,11 +57,6 @@ class Assistant(BaseModel):
     )
     created_at: datetime = Field(description="Timestamp when the assistant was created.")
     updated_at: datetime = Field(description="Timestamp when the assistant was last updated.")
-
-    @computed_field(description="Context variables available to the graph during execution: config.configurable.")
-    @property
-    def context(self) -> dict[str, Any]:
-        return self.config.get("configurable") or {}
 
 
 class AssistantUpdate(BaseModel):
@@ -81,8 +80,7 @@ class AssistantUpdate(BaseModel):
         default=None, min_length=1, description="The ID of the graph. Unchanged when omitted or null."
     )
     context: dict[str, Any] | None = Field(
-        default=None,
-        description="The context to use for the graph: config.configurable, which it replaces. Unchanged when omitted.",
+        default=None, description="The context to use for the graph. Unchanged when omitted."
     )
     metadata: dict[str, Any] | None = Field(
         default=None, description="Metadata to merge into the assistant's existing metadata."

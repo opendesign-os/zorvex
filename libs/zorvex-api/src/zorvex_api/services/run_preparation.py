@@ -38,7 +38,6 @@ from zorvex_api.services.webhook_policy import admit_webhook
 from zorvex_api.utils.headers import request_headers
 from zorvex_api.utils.jsonb import jsonb_patch, jsonb_shallow_merge
 from zorvex_api.utils.run_utils import (
-    CONTEXT_PROVIDED,
     CRON_ID,
     EVENT_STREAMING_V2,
     LANGSMITH_ADDRESS,
@@ -60,12 +59,6 @@ logger = structlog.getLogger(__name__)
 # rejecting — otherwise a valid resume races to a spurious 400.
 _RESUME_SETTLE_ATTEMPTS = 10
 _RESUME_SETTLE_INTERVAL_SECONDS = 0.1
-
-
-_BOTH_CONFIGURABLE_AND_CONTEXT = (
-    "Cannot specify both configurable and context. Prefer setting context alone. Context was introduced in "
-    "LangGraph 0.6.0 and is the long term planned replacement for configurable."
-)
 
 
 async def _validate_resume_command(thread_id: str, thread: ThreadORM | None, command: dict[str, Any] | None) -> None:
@@ -361,9 +354,6 @@ async def prepare_run(
     its ``created_at``: it starts no sooner, and runs in line from there.
     """
     run_id = launch.run_id or str(uuid4())
-    # Checked as the caller sent them, before a handler adds its own keys.
-    if ((request.config or {}).get("configurable") or {}) and request.context:
-        raise HTTPException(400, _BOTH_CONFIGURABLE_AND_CONTEXT)
     filters: Filters | None = None
     if authorize is not None:
         request, filters = await _authorize_run(authorize, thread_id, run_id, request)
@@ -380,14 +370,6 @@ async def prepare_run(
         raise HTTPException(status_code=422, detail="`config.configurable` must be a mapping")
     # The server's markers are the server's to set (_markers), whatever the client sent.
     configurable = {key: value for key, value in supplied.items() if key not in SERVER_KEYS}
-    # Each mirrors the other, as on the Agent Server, under what a handler added; the marker
-    # lets the run drop from the mirror what the graph's context schema leaves out.
-    if request.context:
-        context = request.context
-        mirrored = {key: value for key, value in context.items() if key not in SERVER_KEYS}
-        configurable = {**mirrored, **configurable, CONTEXT_PROVIDED: True}
-    else:
-        context = configurable.copy()
     # The checkpoint to start from rides in configurable, as the Agent Server keeps it; the ids are the server's.
     checkpoint = strip_pinned_config_keys(_resolve_checkpoint(request) or {})
     configurable = {
@@ -469,7 +451,7 @@ async def prepare_run(
             input=request.input,  # None continues from the checkpoint
             command=request.command,
             config=merge_run_config(assistant.config, config),
-            context=merge_jsonb(assistant.config.get("configurable"), context),
+            context=merge_jsonb(assistant.context, request.context),
             stream_mode=request.stream_mode,
             interrupt_before=request.interrupt_before,
             interrupt_after=request.interrupt_after,

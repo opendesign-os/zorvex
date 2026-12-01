@@ -256,6 +256,7 @@ class LangGraphService:
                         description=description,
                         graph_id=assistant.graph_id,
                         config=assistant.config,
+                        context=assistant.context,
                         metadata_dict=assistant.metadata_dict,
                         created_at=now,
                     )

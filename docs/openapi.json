@@ -5616,6 +5616,12 @@
             "title": "Config",
             "description": "Configuration passed to the graph at runtime."
           },
+          "context": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Context",
+            "description": "Context passed to the graph at runtime; a run's context overrides it key by key."
+          },
           "graph_id": {
             "type": "string",
             "title": "Graph Id",
@@ -5643,13 +5649,6 @@
             "format": "date-time",
             "title": "Updated At",
             "description": "Timestamp when the assistant was last updated."
-          },
-          "context": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Context",
-            "description": "Context variables available to the graph during execution: config.configurable.",
-            "readOnly": true
           }
         },
         "type": "object",
@@ -5659,8 +5658,7 @@
           "graph_id",
           "version",
           "created_at",
-          "updated_at",
-          "context"
+          "updated_at"
         ],
         "title": "Assistant",
         "description": "Assistant entity model; an assistant version has the same shape."
@@ -5772,7 +5770,7 @@
               }
             ],
             "title": "Context",
-            "description": "Assistant context; the same as config.configurable, which it replaces."
+            "description": "Assistant context; a run's context overrides it key by key."
           },
           "graph_id": {
             "type": "string",
@@ -5983,7 +5981,7 @@
               }
             ],
             "title": "Context",
-            "description": "The context to use for the graph: config.configurable, which it replaces. Unchanged when omitted."
+            "description": "The context to use for the graph. Unchanged when omitted."
           },
           "metadata": {
             "anyOf": [

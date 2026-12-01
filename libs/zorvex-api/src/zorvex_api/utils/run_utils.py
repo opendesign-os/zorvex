@@ -11,9 +11,8 @@ logger = structlog.getLogger(__name__)
 # A body-supplied thread_id overrides the route-verified one (the checkpointer
 # keys on thread_id alone), so the server pins these instead of trusting them.
 SERVER_PINNED_CONFIG_KEYS: frozenset[str] = frozenset({"thread_id", "run_id", "graph_id", "assistant_id"})
-# Server markers a run's configurable carries, as on the Agent Server: that it mirrors the context it was
-# given, that it streams the v2 protocol, the LangSmith project and example it is also traced to.
-CONTEXT_PROVIDED = "__context_provided__"
+# Server markers a run's configurable carries, as on the Agent Server: that it streams the v2 protocol,
+# the LangSmith project and example it is also traced to.
 EVENT_STREAMING_V2 = "__event_streaming_v2"
 LANGSMITH_PROJECT = "__langsmith_project__"
 LANGSMITH_ADDRESS = "__langsmith_address__"
@@ -27,10 +26,9 @@ CRON_ID = "cron_id"
 # The W3C trace context of the request that created a run, as the Agent Server hands it to its worker.
 OTEL_TRACEPARENT = "__otel_traceparent__"
 OTEL_TRACESTATE = "__otel_tracestate__"
-# Configurable keys only the server sets: a client's, from the body, its context or a header, are dropped.
+# Configurable keys only the server sets: a client's, from the body or a header, are dropped.
 SERVER_KEYS = frozenset(
     {
-        CONTEXT_PROVIDED,
         EVENT_STREAMING_V2,
         LANGSMITH_PROJECT,
         LANGSMITH_ADDRESS,

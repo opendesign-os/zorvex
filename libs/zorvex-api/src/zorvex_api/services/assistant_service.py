@@ -1,9 +1,8 @@
 """Assistants: creating, reading, searching, versioning and deleting them.
 
 An assistant's row is its current version, and ``assistant_versions`` keeps
-every version. Its context is its config's ``configurable``. Each method runs
-the route's ``Authorization`` before it reads or writes, and applies the
-handler's filter to the assistants it touches.
+every version. Each method runs the route's ``Authorization`` before it reads
+or writes, and applies the handler's filter to the assistants it touches.
 """
 
 from contextlib import AbstractAsyncContextManager
@@ -34,8 +33,7 @@ from zorvex_api.services.langgraph_service import LangGraphService, get_langgrap
 from zorvex_api.services.ownership import owned_assistant, readable_assistants
 
 # The columns an assistant's row shares with each of its versions.
-_VERSIONED = ("name", "description", "graph_id", "config", "metadata_dict")
-_BOTH_CONTEXTS = "Cannot specify both configurable and context. Prefer setting context alone."
+_VERSIONED = ("name", "description", "graph_id", "config", "context", "metadata_dict")
 
 
 def _state_jsonschema(graph: Any) -> dict[str, Any]:
@@ -88,15 +86,6 @@ def _injected_metadata(base: dict[str, Any] | None, value: dict[str, Any]) -> di
     return base
 
 
-def _with_context(config: dict[str, Any], context: dict[str, Any] | None) -> dict[str, Any]:
-    """*config* with *context* as its ``configurable``, which context replaces; 400 when both are set."""
-    if not context:
-        return config
-    if config.get("configurable"):
-        raise HTTPException(400, _BOTH_CONTEXTS)
-    return {**config, "configurable": context}
-
-
 def _version_view(version: AssistantVersionORM) -> Assistant:
     """A version as the API shows it: an assistant as it was, updated when it was made."""
     return Assistant.model_validate(
@@ -126,7 +115,8 @@ class AssistantService:
             "name": request.name or f"Assistant for {request.graph_id}",
             "description": request.description,
             "graph_id": request.graph_id,
-            "config": _with_context(dict(request.config or {}), request.context),
+            "config": request.config or {},
+            "context": request.context or {},
             "metadata_dict": _injected_metadata(request.metadata, value) or {},
         }
         # The primary key arbitrates: two creates of one id cannot both insert.
@@ -207,18 +197,13 @@ class AssistantService:
         filters = await authorize(value)
         assistant = await owned_assistant(self.session, assistant_id, self.user, filters=filters, writable=True)
 
-        config = (supplied["config"] or {}) if "config" in supplied else assistant.config
-        if "context" in supplied:
-            context = supplied["context"] or {}
-            if "config" in supplied and context and config.get("configurable"):
-                raise HTTPException(400, _BOTH_CONTEXTS)
-            config = {**config, "configurable": context}
         current = {
             "name": request.name or assistant.name,
             # .get takes a supplied null, which clears the description.
             "description": supplied.get("description", assistant.description),
             "graph_id": request.graph_id or assistant.graph_id,
-            "config": config,
+            "config": supplied.get("config", assistant.config) or {},
+            "context": supplied.get("context", assistant.context) or {},
             "metadata_dict": {**assistant.metadata_dict, **(_injected_metadata(request.metadata, value) or {})},
         }
         latest = await self.session.scalar(
