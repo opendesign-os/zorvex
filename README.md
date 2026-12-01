@@ -137,8 +137,9 @@ asyncio.run(main())
   PodDisruptionBudget，以及可选的、按队列长度扩缩 worker 的 KEDA 配置。
 - **数据库迁移**：服务器启动时执行迁移，同时启动的多个实例依次进行。副本较多时，可以设置
   `RUN_MIGRATIONS_ON_STARTUP=false`，每次发布单独执行一次 `zorvex db upgrade`，实例会等待它完成。
-- **静态数据加密**：配置 `encryption.path` 后，checkpoint、run 的输入、thread 的 values 与 interrupts、run 的错误
-  和 cron payload 都会加密；metadata 仍可检索，但 thread values 不能再被检索。store 条目不加密。
+- **静态数据加密**：配置 `encryption.path` 后，checkpoint、run 的输入与 context、thread 的 values 与 interrupts、
+  run 的错误和 cron payload 都会加密；metadata 仍可检索，但 thread values 不能再被检索。assistant 的 config 与
+  context、store 条目不加密。
 - **探针**：`/ok` 用于存活检查（`/ok?check_db=1` 还会检查 PostgreSQL 与 Redis），`/info` 返回版本与特性，
   `/metrics` 提供 Prometheus 指标。成功的探针与指标抓取只在 debug 级别记录日志。
 
@@ -146,6 +147,11 @@ asyncio.run(main())
 
 Zorvex 遵循 LangSmith Agent Server（`langgraph-api` 0.19）的 API：其文档中的端点、请求字段与响应，以及
 LangGraph SDK 发出的所有调用。接口规范见 [`docs/openapi.json`](docs/openapi.json)。
+
+context 按 LangGraph 0.6 起的方式处理，与 Agent Server 不同，不与 `config.configurable` 互相镜像：assistant、它的各个
+版本和每个 run 各有一列 `context`；run 的 context 是 assistant 的 context 按顶层键合并上 run 自带的，原样交给图的
+`runtime.context`，由图的 `context_schema` 决定如何处理未声明的键。`config.configurable` 只带调用方显式传入的值和
+服务端的键（`thread_id`、`assistant_id` 等）。
 
 与 Agent Server 不同，store 按用户隔离：store 存放智能体为用户记住的记忆与偏好，每个用户只读写自己的命名空间，
 通过 API 与在自己的 run 中（`runtime.store`、工厂函数的 `ServerRuntime`）看到的是同一份数据。客户端与图使用的
@@ -175,8 +181,10 @@ make run            # 用本仓库的 zorvex.json 运行 zorvex dev
 | `scripts/` | 导出规范与发布版本检查 |
 
 `make check` 运行 CI 中的检查：格式、lint、类型（ty）、安全（bandit）以及 API 规范；修改 API 后用
-`make openapi` 重新生成规范。数据库只有一个基线迁移：修改 `core/orm.py` 后，让 `DATABASE_URI` 指向一个空库，用 `make baseline` 由 ORM 重新生成（Alembic autogenerate），已有的数据库需要重建。`make format` 自动修复能修复的问题，`make chart`（需要 Docker）按 CI 的方式校验 Helm
-chart，`make build` 把两个包构建到 `dist/`。`make run` 使用本仓库 `docker-compose.yml` 中的 PostgreSQL。
+`make openapi` 重新生成规范。数据库只有一个基线迁移：修改 `core/orm.py` 后，让 `DATABASE_URI` 指向一个空库，用
+`make baseline` 由 ORM 重新生成（Alembic autogenerate），已有的数据库需要重建。`make format` 自动修复能修复的问题，
+`make chart`（需要 Docker）按 CI 的方式校验 Helm chart，`make build` 把两个包构建到 `dist/`。`make run` 使用本仓库
+`docker-compose.yml` 中的 PostgreSQL。
 
 ### 发布
 
