@@ -93,21 +93,22 @@ async def _advance(session: AsyncSession, cron: CronORM) -> None:
 
 
 async def _fire(session: AsyncSession, cron: CronORM) -> None:
-    """Start the cron's run and move the cron on; a run that cannot start leaves the cron to the next tick."""
+    """Start the cron's run and move the cron on.
+
+    As on the Agent Server, a run that cannot start is skipped rather than retried: a thread still busy under
+    ``multitask_strategy="reject"`` misses this time, and the cron fires again at its next one.
+    """
     try:
         run = await start_cron_run(session, cron)
     except HTTPException as exc:
         logger.error("Cron run creation failed", cron_id=cron.cron_id, status_code=exc.status_code, detail=exc.detail)
+        await session.rollback()
     except Exception:
         logger.exception("Cron run creation failed unexpectedly", cron_id=cron.cron_id)
+        await session.rollback()
     else:
         logger.info("Cron fired run", cron_id=cron.cron_id, run_id=run.run_id, thread_id=run.thread_id)
-        await _advance(session, cron)
-        return
-    # The claim goes and next_run_date stays, so the next tick tries again.
-    await session.rollback()
-    await session.execute(update(CronORM).where(CronORM.cron_id == cron.cron_id).values(claimed_until=None))
-    await session.commit()
+    await _advance(session, cron)
 
 
 class CronScheduler(PeriodicTask):

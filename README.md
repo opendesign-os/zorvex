@@ -158,7 +158,8 @@ context 按 LangGraph 0.6 起的方式处理，与 Agent Server 不同，不与 
 命名空间不含作用域，条目实际存放在 `("users", <identity>)` 之下。`store.scopes` 让以某个前缀开头的命名空间在
 指定属性相同的用户之间共享，例如 `{"org": ["org_id"]}`。`@auth.on.store` 处理器照常生效，它看到的是加上作用域
 之前的命名空间。cron 触发的 run 以最近一次保存（创建或更新）该 cron 的用户身份运行，带着其属性与权限，因此读写
-的也是该用户的记忆。
+的也是该用户的记忆。与 Agent Server 一样，到点时建不出 run 的那一次跳过，不重试，例如 `multitask_strategy` 为
+`reject` 而线程还有 run 在跑；cron 照常在下一个时间触发。
 
 不支持：JavaScript 图；`langgraph_sdk.Encryption` 处理器（加密改用 LangGraph 的 `CipherProtocol`）；LangSmith API
 密钥鉴权；A2A 0.3（A2A 端点只支持 A2A 1.0）。LangSmith 控制面（部署、版本、托管式自动扩缩）不在 Zorvex 范围内。
