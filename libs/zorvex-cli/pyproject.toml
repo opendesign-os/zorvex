@@ -1,6 +1,6 @@
 [project]
 name = "zorvex-cli"
-version = "0.0.9"
+version = "0.0.10"
 description = "The zorvex command: create, run and deploy LangGraph agents on Zorvex"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -19,7 +19,7 @@ dependencies = [
     "click>=8.5.1",
     "rich>=15.0.0",
     "python-dotenv>=1.2.4",
-    "zorvex-api==0.0.9",
+    "zorvex-api==0.0.10",
 ]
 
 [project.optional-dependencies]
